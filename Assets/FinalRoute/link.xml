@@ -1,0 +1,12 @@
+<linker>
+  <assembly fullname="Assembly-CSharp">
+    <type fullname="EllenQA.Final.FinalBridge" preserve="all" />
+    <type fullname="Gamekit2D.InventoryController" preserve="all" />
+    <type fullname="Gamekit2D.PlayerCharacter" preserve="all" />
+    <type fullname="Gamekit2D.PlayerInput" preserve="all" />
+    <type fullname="Gamekit2D.HubDoor" preserve="all" />
+    <type fullname="Gamekit2D.Damageable" preserve="all" />
+    <type fullname="Gamekit2D.InventoryItem" preserve="all" />
+    <type fullname="Gamekit2D.BackgroundMusicPlayer" preserve="all" />
+  </assembly>
+</linker>

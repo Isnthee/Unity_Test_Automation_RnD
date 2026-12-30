@@ -1,0 +1,74 @@
+{
+  "version": "2.0",
+  "scope": "original-kit-5.0-journey",
+  "sceneDirectory": "Assets/2DGamekit/Scenes",
+  "modelDirectory": "Assets/MLAgents/Models",
+  "trackedItems": [
+    "Staff",
+    "Gun",
+    "Key1",
+    "Key2",
+    "Key3"
+  ],
+  "sceneSequence": [
+    "Zone1",
+    "Zone2",
+    "Zone3",
+    "Zone2",
+    "Zone4",
+    "Zone2"
+  ],
+  "initialState": {
+    "hp": 5,
+    "items": []
+  },
+  "inventoryRules": {
+    "compareAs": "set",
+    "requireAllMinimum": true,
+    "allowOnlyMinimumAndOptionalAmongTracked": true,
+    "retainOnceAcquired": [
+      "Staff",
+      "Gun",
+      "Key1",
+      "Key2",
+      "Key3"
+    ],
+    "key1PickupVisits": [
+      "Zone2",
+      "Zone2b"
+    ],
+    "key1RequiredBy": "Zone2b",
+    "checkAfterRestore": true
+  },
+  "bossDoorRequiredKeys": [
+    "Key1",
+    "Key2",
+    "Key3"
+  ],
+  "finalGoal": {
+    "x": 12.6,
+    "y": -7.1,
+    "halfWidth": 1,
+    "halfHeight": 2,
+    "exclusive": true,
+    "minHp": 1
+  },
+  "stages": [
+    {"index":0,"stage":"Zone1","behavior":"EllenZone1","model":"EllenZone1.onnx","observations":29,"branches":[3,3],"exitsScene":true,"isFinal":false,"scene":"Zone1","minimumItems":[],"optionalItems":[]},
+    {"index":1,"stage":"Zone2","behavior":"EllenZone2","model":"EllenZone2.onnx","observations":29,"branches":[3,3],"exitsScene":true,"isFinal":false,"scene":"Zone2","minimumItems":[],"optionalItems":["Key1"]},
+    {"index":2,"stage":"Zone3a","behavior":"Ellen","model":"Ellen.onnx","observations":29,"branches":[3,2],"exitsScene":false,"isFinal":false,"scene":"Zone3","minimumItems":[],"optionalItems":["Key1"]},
+    {"index":3,"stage":"Zone3b","behavior":"EllenZone3b","model":"EllenZone3b.onnx","observations":42,"branches":[3,3],"exitsScene":false,"isFinal":false,"scene":"Zone3","minimumItems":["Staff","Gun"],"optionalItems":["Key1"]},
+    {"index":4,"stage":"Zone3c","behavior":"EllenZone3c","model":"EllenZone3c.onnx","observations":42,"branches":[3,4],"exitsScene":false,"isFinal":false,"scene":"Zone3","minimumItems":["Staff","Gun"],"optionalItems":["Key1"]},
+    {"index":5,"stage":"Zone3d","behavior":"EllenZone3d","model":"EllenZone3d.onnx","observations":49,"branches":[3,4],"exitsScene":true,"isFinal":false,"scene":"Zone3","minimumItems":["Staff","Gun","Key2"],"optionalItems":["Key1"]},
+    {"index":6,"stage":"Zone2b","behavior":"EllenZone2b","model":"EllenZone2b.onnx","observations":42,"branches":[3,4],"exitsScene":true,"isFinal":false,"scene":"Zone2","minimumItems":["Staff","Gun","Key1","Key2"],"optionalItems":[]},
+    {"index":7,"stage":"Zone4a","behavior":"EllenZone4a","model":"EllenZone4a.onnx","observations":63,"branches":[3,3,3],"exitsScene":false,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2"],"optionalItems":[]},
+    {"index":8,"stage":"Zone4b","behavior":"EllenZone4b","model":"EllenZone4b.onnx","observations":63,"branches":[3,3,3],"exitsScene":false,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2"],"optionalItems":[]},
+    {"index":9,"stage":"Zone4c","behavior":"EllenZone4c","model":"EllenZone4c.onnx","observations":63,"branches":[3,3,3],"exitsScene":false,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2"],"optionalItems":[]},
+    {"index":10,"stage":"Zone4d","behavior":"EllenZone4d","model":"EllenZone4d.onnx","observations":63,"branches":[3,4,3],"exitsScene":false,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2"],"optionalItems":[]},
+    {"index":11,"stage":"Zone4e","behavior":"EllenZone4e","model":"EllenZone4e.onnx","observations":63,"branches":[3,3,3],"exitsScene":false,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2"],"optionalItems":[]},
+    {"index":12,"stage":"Zone4f","behavior":"EllenZone4f","model":"EllenZone4f.onnx","observations":63,"branches":[3,4,3],"exitsScene":false,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2"],"optionalItems":[]},
+    {"index":13,"stage":"Zone4g","behavior":"EllenZone4g","model":"EllenZone4g.onnx","observations":63,"branches":[3,3,3],"exitsScene":false,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2","Key3"],"optionalItems":[]},
+    {"index":14,"stage":"Zone4h","behavior":"EllenZone4h","model":"EllenZone4h.onnx","observations":63,"branches":[3,3,3],"exitsScene":true,"isFinal":false,"scene":"Zone4","minimumItems":["Staff","Gun","Key1","Key2","Key3"],"optionalItems":[]},
+    {"index":15,"stage":"Zone2c","behavior":"EllenZone2c","model":"EllenZone2c.onnx","observations":42,"branches":[3,3],"exitsScene":false,"isFinal":true,"scene":"Zone2","minimumItems":["Staff","Gun","Key1","Key2","Key3"],"optionalItems":[]}
+  ]
+}

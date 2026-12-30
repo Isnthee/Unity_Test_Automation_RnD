@@ -1,0 +1,7 @@
+# Preserve exact bytes for file integrity checks and Unity metadata.
+* -text
+*.onnx binary
+*.pt binary
+*.md text eol=lf
+*.ps1 text eol=lf
+*.py text eol=lf

@@ -1,0 +1,13 @@
+{
+  "starts": [
+    { "stage": "Zone2b", "caseId": "AI-04", "scene": "Zone2", "x": 35.68, "scanFromY": 3.0, "floorY": 0.75, "tolerance": 0.4 },
+    { "stage": "Zone3b", "caseId": "AI-01", "scene": "Zone3", "x": 70.0, "scanFromY": 6.0, "floorY": 3.0, "tolerance": 0.6 },
+    { "stage": "Zone3c", "caseId": "AI-02", "scene": "Zone3", "x": 86.8, "scanFromY": 22.0, "floorY": 20.0, "tolerance": 0.4 },
+    { "stage": "Zone3d", "caseId": "AI-03", "scene": "Zone3", "x": 65.5, "scanFromY": 16.0, "floorY": 14.0, "tolerance": 0.4 },
+    { "stage": "Zone4b", "caseId": "AI-05", "scene": "Zone4", "x": -40.5, "scanFromY": 3.0, "floorY": 0.8, "tolerance": 0.4 },
+    { "stage": "Zone4c", "caseId": "DG-02", "scene": "Zone4", "x": -76.4, "scanFromY": 4.0, "floorY": 0.8, "tolerance": 0.5 },
+    { "stage": "Zone4f", "caseId": "AI-06", "scene": "Zone4", "x": -72.0, "scanFromY": -15.0, "floorY": -17.2, "tolerance": 0.4 },
+    { "stage": "Zone4g", "caseId": "AI-07", "scene": "Zone4", "fromStage": "Zone4e", "x": -15.5, "scanFromY": -6.0, "floorY": -8.2, "tolerance": 0.4 },
+    { "stage": "Zone4h", "caseId": "PM-02", "scene": "Zone4", "x": -1.5, "scanFromY": -38.0, "floorY": -40.2, "tolerance": 0.4 }
+  ]
+}

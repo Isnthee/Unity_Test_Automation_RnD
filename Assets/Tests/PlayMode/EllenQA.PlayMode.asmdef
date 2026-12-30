@@ -1,0 +1,5 @@
+{
+  "name": "EllenQA.PlayMode",
+  "references": ["EllenQA.Shared", "Unity.RenderPipelines.Core.Runtime"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

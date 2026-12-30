@@ -1,0 +1,5 @@
+{
+  "name": "EllenQA.Shared",
+  "optionalUnityReferences": ["TestAssemblies"],
+  "autoReferenced": false
+}

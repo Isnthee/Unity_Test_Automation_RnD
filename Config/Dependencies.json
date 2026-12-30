@@ -1,0 +1,12 @@
+{
+  "editor": "6000.7.0f1",
+  "kit": "2D Game Kit 5.0",
+  "packages": {
+    "com.unity.ml-agents": "4.2.0",
+    "com.unity.ai.inference": "2.6.1",
+    "com.unity.test-framework": "1.9.0",
+    "com.unity.inputsystem": "6.7.0",
+    "com.unity.cinemachine": "6.7.0",
+    "com.unity.render-pipelines.universal": "17.7.0"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "normal": ["Zone4g", "Zone4h", "Zone2c"],
+  "missingExit": ["Zone4g", "Zone2c"],
+  "lateExit": ["Zone4g", "Zone2c", "Zone4h"]
+}

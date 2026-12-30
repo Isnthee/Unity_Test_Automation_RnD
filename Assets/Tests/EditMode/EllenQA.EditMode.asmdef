@@ -1,0 +1,6 @@
+{
+  "name": "EllenQA.EditMode",
+  "references": ["EllenQA.Shared"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}
