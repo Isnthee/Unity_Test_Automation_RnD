@@ -48,18 +48,16 @@ Qase Test Run #1에 Windows 실행기의 전체 결과 등록
 - **최초 등록** · 엑셀 명세서의 사전 조건, 테스트 절차, 기대 결과를 바탕으로 Qase에 TC 생성
 - **재실행** · 기존 TC에 새 실행 이력 추가
 
-![실제 Qase 저장소에 등록된 자동화 TC 57건과 테스트 분류 5개](Docs/Media/qase-repository.png)
+![Qase Test Run #1 전체 화면. 기능 테스트별 Passed·Failed 결과와 오른쪽의 진행률, 실행 상태, 소요 시간](Docs/Media/qase-test-run.png)
 
 [Qase API](Tools/QaseApi.ps1)로 등록 결과를 다시 조회해 엑셀 및 Unity XML과 대조
 
 - **57건 모두** 엑셀과 TC별 결과 일치, Unity XML과 소요 시간 일치
 - 동일한 실행 기록으로 재등록 시 Test Run 1개 유지
 
-[실행기 연동 방법](Docs/Qase.md) · [중복 등록 및 오류 처리 테스트](Tools/Test-Qase.py)
+[등록된 TC 57건](Docs/Media/qase-repository.png) · [실패 3건 조회 화면](Docs/Media/qase-results.png) · [실행기 연동 방법](Docs/Qase.md) · [중복 등록 및 오류 처리 테스트](Tools/Test-Qase.py)
 
 ### 실패 3건의 실행 기록과 후속 조치
-
-![Qase Test Run 1번에서 Failed로 조회한 상자 조작, 이동 발판, Key3 습득 테스트](Docs/Media/qase-results.png)
 
 | TC · Qase ID | 실행 기록에서 확인한 내용 | 후속 조치 |
 |---|---|---|
