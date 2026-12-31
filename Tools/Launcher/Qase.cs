@@ -51,6 +51,7 @@ namespace UnityQA
     public partial class Launcher
     {
         string qaseDirectory, qaseDashboard;
+        bool needsOtherKeyPath;
         QaseAccount savedAccount;
 
         void BindQase()
@@ -128,9 +129,10 @@ namespace UnityQA
             var button = Btn("QasePublish");
             bool legacy = selected != null && selected.LegacyJourney;
             bool published = dir != null && dir == qaseDirectory && qaseDashboard != null;
-            button.IsEnabled = !busy && export.IsEnabled && !legacy;
+            button.IsEnabled = !busy && export.IsEnabled && !legacy && !needsOtherKeyPath;
             button.Content = published ? "Qase 열기" : "Qase 등록";
             button.ToolTip = legacy ? "이전 모델 비교 결과는 엑셀로 저장할 수 있습니다." :
+                needsOtherKeyPath ? "독립 기능 테스트 또는 전체 테스트에서 첫 방문과 재방문 두 경로를 함께 실행하세요." :
                 published ? "등록한 Qase 테스트 실행 결과 열기" :
                 "선택한 실행 결과와 실패 회차별 스크린샷 및 오류 로그를 Qase에 등록합니다.";
         }
@@ -163,7 +165,7 @@ namespace UnityQA
         }
         async void PublishQase()
         {
-            if (busy || dir == null || !export.IsEnabled || selected.LegacyJourney) return;
+            if (busy || dir == null || !Btn("QasePublish").IsEnabled) return;
             if (dir == qaseDirectory && qaseDashboard != null) { OpenQase(qaseDashboard); return; }
             var account = QaseAccount.Read();
             if (account == null) { ConfigureQase(true); return; }

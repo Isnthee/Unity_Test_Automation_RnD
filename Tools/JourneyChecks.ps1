@@ -50,14 +50,6 @@ function Assert-QANeutralRide([string]$TracePath,[string]$OutputText) {
     if ($expected.Count) { throw "Expected 32 neutral actions per AI-05 handoff, got $count total" }
 }
 
-# The independent ONNX tests in the workbook use a different setup.
-function Get-QAJourneyCaseText {
-    @{
-        'AI-04' = @{ preconditions="사진 03  Zone3에서 Zone2 우측 상단으로 복귀`n지팡이, 총, Key2 보유, Key1 미보유" }
-        'AI-06' = @{ action="1. 우측 압력판을 밟은 후 가시 발판 통과`n2. 점프 중 문 위 스위치를 향해 O키로 사격 후 우측으로 이동`n3. 문 통과 및 아래층 도달 여부 확인" }
-    }
-}
-
 function Read-QAJourneyChecks([string]$LogPath,[switch]$LegacyShared) {
     $ids = @(if ($LegacyShared) { Get-QALegacyJourneyCheckIds } else { Get-QAJourneyCheckIds })
     $checks = @{}

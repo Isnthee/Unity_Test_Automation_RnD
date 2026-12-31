@@ -256,10 +256,17 @@ class FakeQase:
                       and item["steps_type"] == "classic", "Qase bulk expects numeric isManual=0")
                 check(item["preconditions"] and isinstance(item["steps"], list) and item["steps"][0]["action"]
                       and item["steps"][0]["expected_result"], "Missing test conditions or steps")
-                if "AI-04" in self.shared and item["title"].startswith("[AI-04]"):
-                    check("복귀" in item["preconditions"] and "지급" not in item["preconditions"],
-                          "Unexpected item injection in AI-04")
-                if "AI-06" in self.shared and item["title"].startswith("[AI-06]"):
+                tc = item["title"].split("]")[0][1:]
+                group = next(s["title"] for s in self.suites if s["id"] == item["suite_id"])
+                check((group == "Unity QA · 메인 시나리오 연동 테스트") == (tc in LINKED or tc == "E2E-01"),
+                      f"Wrong journey membership for {tc}")
+                check((group == "Unity QA · 독립 기능 테스트") == (tc in CONDITIONS),
+                      f"Wrong independent membership for {tc}")
+                if tc == "AI-04":
+                    check("지급" in item["preconditions"], "The current AI-04 starts with Key2")
+                if tc == "AI-05":
+                    check("0.64" in item["steps"][0]["action"], "Missing neutral platform check")
+                if tc == "AI-06":
                     check("사격 보조" not in item["steps"][0]["action"], "Unexpected aim assist in AI-06")
                 ids.append(500 + len(self.cases))
                 self.cases.append(dict(item, id=ids[-1]))
@@ -451,7 +458,9 @@ def test(summary, state):
             server.store = store = FakeQase(*expected, shared=shared)
             invoke(server, summary, state / "valid")
             total = len(store.expected)
-            check(len(store.suites) == {57: 5, 13: 2, 9: 2}.get(total, 1), "Wrong suite count")
+            # A current Journey or Conditions run fits entirely within one suite.
+            # A historical journey with all twelve observations spans both.
+            check(len(store.suites) == {57: 5, 13: 2}.get(total, 1), "Wrong suite count")
             check(sorted(c["title"].split("]")[0][1:] for c in store.cases) == sorted(store.expected),
                   "Wrong or duplicate TC IDs")
             check(sorted(r["case_id"] for r in store.results) == [c["id"] for c in store.cases],

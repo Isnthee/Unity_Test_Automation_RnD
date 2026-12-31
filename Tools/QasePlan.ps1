@@ -55,6 +55,9 @@ function Get-QaseComment($Row, $Batch) {
             'AI-08' { '상자를 민 뒤 지정된 키 입력으로 추락 및 재시도' }
         }
         $lines += "독립 기능 테스트 · 구간별 ONNX 모델 · 1배속 · 조작 보조 사용 · $condition"
+    } elseif ($Row.caseId -cin (Get-QALegacyJourneyCheckIds) -and $Row.attempts[0].source -ne 'FINAL_CHECK') {
+        $lines += '구간별 단독 실행 · 구간별 ONNX 모델'
+        if ($Row.caseId -ceq 'AI-05') { $lines += '발판에서 모든 키를 놓는 조건은 독립 기능 테스트에서 별도 확인' }
     }
     foreach ($a in $Row.attempts) {
         if ($a.test -cnotmatch '^[A-Za-z0-9_-]+$' -or $a.runId -cne "$($Batch.batchId)/$($a.test)") { throw 'INVALID_BATCH' }
@@ -138,14 +141,18 @@ function Get-QasePlan {
         $map.'TC-BOX-001'.attempts.Count -ne 3 -or $map.'PM-03'.attempts.Count -ne $paths)) { throw 'INVALID_BATCH' }
     $states = @{ Pass='passed'; Fail='failed'; Blocked='blocked'; Incomplete='skipped' }
     $defs = @(Get-QaseDefinitions)
-    $caseText = Get-QAJourneyCaseText
     if ((Compare-Object $rows.caseId $defs.id)) { throw 'INVALID_BATCH' }
+    # A historical or single-stage report must not redefine the current TC
+    # when it is the first upload to a new project. Its setup goes in the result.
+    $linked = @('E2E-01') + @(Get-QAJourneyCheckIds)
+    $conditions = @(Get-QAConditionIds)
+    foreach ($group in @{'Unity QA · 메인 시나리오 연동 테스트'=$linked; 'Unity QA · 독립 기능 테스트'=$conditions}.GetEnumerator()) {
+        $members = @($defs | Where-Object suite -ceq $group.Key | ForEach-Object id)
+        if (Compare-Object $group.Value $members -CaseSensitive) { throw 'INVALID_BATCH' }
+    }
     $cases = @(foreach ($def in $defs) {
         $row = $map[$def.id]
         if ($row.status -eq 'Incomplete' -and (!$row.attempts.Count -or $row.attempts[0].source -ne 'FINAL_CHECK')) { continue }
-        if ($row.attempts[0].source -eq 'FINAL_CHECK' -and $caseText.ContainsKey($def.id)) {
-            foreach ($entry in $caseText[$def.id].GetEnumerator()) { $def.($entry.Key) = $entry.Value }
-        }
         if (!$states[$row.status]) { throw 'INVALID_BATCH' }
         $comment = Get-QaseComment $row $batch
         $files = @(if ($row.status -ceq 'Fail') {

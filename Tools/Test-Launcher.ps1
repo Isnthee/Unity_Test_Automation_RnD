@@ -135,6 +135,15 @@ Assert-LauncherCheck ($conditions.Suite -ceq 'Conditions' -and $conditions.Count
 [xml]$layout = Get-Content "$repo/Tools/Launcher/Launcher.xaml" -Raw -Encoding UTF8
 $menu = $layout.SelectNodes("//*[local-name()='ListBox' and @*[local-name()='Name']='Suites']/*[local-name()='ListBoxItem']")
 Assert-LauncherCheck ($menu.Count -eq [UnityQA.Preset]::Groups.Length -and $menu[2].InnerText -eq $conditions.Title) 'sidebar matches presets'
+Assert-LauncherCheck ($menu[5].InnerText -eq '구간별 단독 실행') 'standalone runs are separate from the two automatic suites'
+foreach ($keyPath in 'First','Return') {
+    $key = New-LauncherSample -Suite Key1 -PlannedIds @('PM-03')
+    $key.runs[0].keyPath = $keyPath
+    Assert-LauncherCheck ($key.NeedsOtherKeyPath -and $key.CanExport -and $key.Describe($repo).Contains('PM-03 Incomplete')) "single $keyPath pass is Excel only"
+    $key.verdict='FAIL'
+    Assert-LauncherCheck (!$key.NeedsOtherKeyPath -and $key.CanExport) "single $keyPath failure remains reportable"
+}
+Assert-LauncherCheck (!$current.NeedsOtherKeyPath -and !$finalRun.NeedsOtherKeyPath) 'other suites unaffected'
 $linked = @{'E2E-01'='Pass';'PM-01'='Pass';'PM-02'='Pass';'PM-06'='Pass';'AI-01'='Pass';'AI-02'='Pass';'AI-03'='Pass';'AI-06'='Pass';'AI-07'='Fail'}
 $journey.caseStatuses=$linked
 $jobs = @('Zone4b','Zone2b','Retry','KeyFirst','KeyReturn') | ForEach-Object {

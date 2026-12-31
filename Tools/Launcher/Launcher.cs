@@ -234,6 +234,7 @@ namespace UnityQA
         void History()
         {
             dir = null;
+            needsOtherKeyPath = false;
             Btn("Failures").Visibility = Visibility.Collapsed;
             folder.IsEnabled = export.IsEnabled = false;
             UpdateQaseButton();
@@ -280,6 +281,7 @@ namespace UnityQA
             folder.IsEnabled = true;
             Btn("Failures").Visibility = Report.FailureFolders(dir).Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             export.IsEnabled = report.CanExport;
+            needsOtherKeyPath = report.NeedsOtherKeyPath;
             UpdateQaseButton();
         }
         void OpenFailure(string path)

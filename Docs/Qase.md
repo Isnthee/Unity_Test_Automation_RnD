@@ -24,13 +24,13 @@ Windows 실행기 또는 Unity 에디터의 **Tools → QA Automation**에서 �
 3. Qase 일괄 처리 중에는 일시적으로 Untested로 표시될 수 있어 실행기에서 약 3분간 결과 조회. 등록 완료 후 Test Run 번호와 첨부 파일 개수 확인
 4. Windows 실행기에서 **Qase 열기** 선택 또는 Qase의 **Test Runs**에서 실행 폴더명으로 검색
 
-등록할 Test Run에는 선택한 실행에 포함된 TC만 반영
+등록할 Test Run에는 선택한 실행에 포함된 TC만 반영. 전체 테스트는 [엑셀 명세서](TestCases.xlsx)와 같은 다섯 개 스위트로 구분
 
 | 실행 범위 | 등록 건수 | 집계 기준 |
 |---|---:|---|
-| [메인 시나리오 연동 테스트](SetupGuide.md#메인-시나리오-테스트) | 9 | 최종 모델의 완주 결과 1건과 같은 플레이에서 확인한 기능 8건 |
+| [메인 시나리오 연동 테스트](SetupGuide.md#메인-시나리오-연동-테스트) | 9 | 최종 모델의 완주 결과 1건과 같은 플레이에서 확인한 기능 8건 |
 | [독립 기능 테스트](SetupGuide.md#독립-기능-테스트) | 4 | 구간별 ONNX 모델과 지정 입력으로 PlayMode 5회 실행 |
-| [전체 테스트](SetupGuide.md#일반-tc-전체-실행) | 57 | Unity 테스트 52회와 연동 기능 8건 중 PM-03과 TC-BOX-001의 반복 실행을 각각 한 건으로 집계 |
+| [전체 테스트](SetupGuide.md#일반-tc-전체-실행) | 57 | 단위 8건, 기능 18건, 메인 시나리오 연동 9건, 독립 기능 4건, 테스트 환경 및 자동화 코드 검증 18건 |
 
 | 항목 | Qase에서 확인할 내용 |
 |---|---|
@@ -41,6 +41,7 @@ Windows 실행기 또는 Unity 에디터의 **Tools → QA Automation**에서 �
 | 실행 시간 | Unity XML 기준. 연동 기능 8건의 플레이 시간은 E2E-01에만 반영. 독립 기능은 TC별 실행 시간 반영 |
 
 - **미완료** · 연동 검증 중 필요한 조건이 발생하지 않은 항목은 엑셀 Incomplete, Qase Skipped로 구분
+- **구간별 단독 실행** · 구간별 모델로 따로 실행한 결과는 해당 Test Run의 코멘트에서 실행 조건 확인. Windows 실행기에서 PM-03의 한 경로만 통과한 기록은 등록 불가. 한 경로라도 실패하면 Fail로 등록 가능
 - **등록 제외** · 실행 중단, 이전 모델 비교, 결함 주입 실험, 실행 오류가 있는 기록
 - **Fail 처리** · 테스트 결과만 등록. 게임 결함 자동 등록은 제외
 
@@ -64,18 +65,33 @@ Qase의 해당 Test Run에서 **Fail로 기록된 TC의 실행 결과** 선택. 
 ## 전송과 확인 절차
 
 - **실행 결과 대조** · [엑셀 집계와 공통으로 쓰는 코드](../Tools/Get-QACaseResults.ps1)로 실행 요약, 개별 기록, Unity XML 대조. [TC 원본](TestCases.xlsx)에서 명세 불러오기
-- **TC 등록** · Qase에 없는 테스트 스위트와 TC만 생성. Qase 번호와 구분할 수 있도록 TC 제목 앞에 `[PM-03]`과 같이 기존 ID 표시. 기존 TC의 절차와 기대 결과는 유지
+- **TC 등록** · Qase에 없는 테스트 스위트와 TC만 생성. Qase 번호와 구분할 수 있도록 TC 제목 앞에 `[PM-03]`과 같이 기존 ID 표시. 실행 결과를 등록해도 기존 TC의 사전 조건, 절차와 기대 결과는 유지
 - **Test Run 등록** · 실행 폴더별로 Test Run 1개 생성. 실패 기록을 [Qase 첨부 API](https://developers.qase.io/reference/upload-attachment)에 업로드한 뒤 반환된 파일 식별자를 [해당 TC 결과](https://developers.qase.io/reference/create-result-bulk)에 연결
 - **등록 결과 대조** · 실행 종료 후 TC별 결과와 첨부 파일 개수, 파일명, 크기, 식별자를 서버 기록과 비교
 - **중복 등록 방지** · 같은 프로젝트에 같은 기록을 다시 등록할 때는 기존 실행 조회. 등록 이력은 `%LOCALAPPDATA%\UnityGameQA\Qase\receipts`에 저장
 
 [Qase API 연동 코드](../Tools/QaseApi.ps1) · [등록 진입점](../Tools/Publish-Qase.ps1) · [전송 데이터 생성](../Tools/QasePlan.ps1)
 
+### 이전 테스트 분류를 사용하는 프로젝트
+
+기존 Qase 번호와 실행 이력을 유지하려면 TC를 새로 만들지 않고 아래 기준으로 이동. 대상 스위트 이름은 `Unity QA · ` 뒤에 엑셀 시트명 사용
+
+| 대상 스위트 | 이동할 TC |
+|---|---|
+| Unity QA · 메인 시나리오 연동 테스트 | E2E-01, PM-01, PM-02, PM-06, AI-01, AI-02, AI-03, AI-06, AI-07 |
+| Unity QA · 독립 기능 테스트 | PM-03, AI-04, AI-05, AI-08 |
+
+이동 후 [TC 명세서](TestCases.xlsx)와 대조해 기존 TC의 사전 조건·절차·기대 결과 수정. 재등록 시 기존 명세는 자동 변경되지 않음
+
+- **메인 시나리오 연동** · E2E-01은 실행기의 메인 시나리오 연동 테스트 선택. AI-06은 같은 플레이에서 사격 보조 없이 진행
+- **독립 기능** · PM-03은 첫 방문과 재방문 경로를 별도로 실행. AI-05는 발판 탑승 후 약 0.64초간 모든 키 해제. AI-08은 Zone 4 입구에서 무기와 열쇠 지급
+- **테스트 환경 및 자동화 코드 검증** · EM-05는 [씬 전환 샘플 3건](../Config/TransitionSamples.json)으로 정상·누락·순서 오류 확인
+
 ## 문제가 생기면
 
 | 증상 | 확인할 내용 |
 |---|---|
-| 등록 버튼 비활성화 | 최근 실행 결과가 PASS, FAIL, INCOMPLETE 중 하나인지 확인. 실행 중이거나 이전 모델 비교를 선택한 경우 등록 불가 |
+| 등록 버튼 비활성화 | 최근 실행 결과가 PASS, FAIL, INCOMPLETE 중 하나인지 확인. 실행 중이거나 이전 모델 비교를 선택한 경우 등록 불가. PM-03 한 경로만 통과한 경우 독립 기능 테스트 또는 전체 테스트 실행 |
 | 인증 또는 접근 실패 | 프로젝트 코드, API 토큰의 유효성, 발급한 계정의 프로젝트 접근 및 작성 권한 확인 |
 | 요청 한도 초과 | Qase 사용량 확인 후 같은 실행에서 다시 등록 |
 | 기존 항목과 충돌 | TC ID 중복 여부와 제목 또는 스위트 변경 여부 확인 |
@@ -91,7 +107,7 @@ Qase의 해당 Test Run에서 **Fail로 기록된 TC의 실행 결과** 선택. 
 
 Windows에서 Python 3으로 [연동 검사](../Tools/Test-Qase.py) 실행. 임시 폴더에 샘플을 자동 생성하고 테스트용 토큰과 로컬 모의 서버(`127.0.0.1`)로 등록 절차 검증
 
-아래 명령은 저장소의 [QA 전용 Python](SetupGuide.md#메인-시나리오-테스트) 기준. 별도 Python 3을 사용할 경우 `.\.venv\Scripts\python.exe` 대신 `python` 사용 가능. 연동 검사에는 NumPy와 PyTorch 불필요
+아래 명령은 저장소의 [QA 전용 Python](SetupGuide.md#메인-시나리오-연동-테스트) 기준. 별도 Python 3을 사용할 경우 `.\.venv\Scripts\python.exe` 대신 `python` 사용 가능. 연동 검사에는 NumPy와 PyTorch 불필요
 
 ```powershell
 .\.venv\Scripts\python.exe -B .\Tools\Test-Qase.py

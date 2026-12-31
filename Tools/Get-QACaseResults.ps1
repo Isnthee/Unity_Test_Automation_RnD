@@ -17,7 +17,8 @@ $catalog = Get-Content -LiteralPath "$PSScriptRoot/../Config/CaseCatalog.json" -
 $results = @{}
 $shared = @{}
 $conditionIds = @(Get-QAConditionIds)
-$splitReports = $false
+$linkedIds = @(Get-QAJourneyCheckIds)
+$conditionJobs = @{ 'PM-03'=@('KeyFirst','KeyReturn'); 'AI-04'='Zone2b'; 'AI-05'='Zone4b'; 'AI-08'='Retry' }
 $skippedJourneys = 0
 $finalFixture = 'EllenQA.FinalJourneyTests.OriginalRoute_9034'
 $legacyFixture = 'EllenQA.OriginalSceneTests.OriginalRoute_All16Stages'
@@ -25,8 +26,17 @@ $ids = @($catalog.PSObject.Properties.Name | Where-Object { $_ -notlike 'DG-*' }
 foreach ($id in $ids) { $results[$id] = @{} }
 $seen = @{}
 $sampleBatch = $null
-foreach ($file in $SummaryPath) {
+# Decide the scope before comparing timestamps. A later single-stage replay
+# must never stand in for a missing condition, even if it uses the same TC ID.
+$inputs = @(foreach ($file in $SummaryPath) {
     $batch = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+    [pscustomobject]@{path=$file; batch=$batch; split=([bool]$batch.independentCases -or $batch.journeyChecks.Count -eq $linkedIds.Count)}
+})
+$splitReports = $JourneyModel -eq 'Final' -and $inputs.split -contains $true
+$skipped = @{}
+foreach ($report in $inputs) {
+    $file = $report.path
+    $batch = $report.batch
     if ($null -ne $sampleBatch -and $sampleBatch -ne [bool]$batch.synthetic) {
         throw 'Cannot combine sample data and actual Unity results.'
     }
@@ -35,11 +45,16 @@ foreach ($file in $SummaryPath) {
     if ($batch.journeyChecks) {
         $idsForRun = @(if ($oldShared) { Get-QALegacyJourneyCheckIds } else { Get-QAJourneyCheckIds })
         if (Compare-Object $idsForRun $batch.journeyChecks -CaseSensitive) { throw "Unrecognized linked tests $file" }
-        if (!$oldShared) { $splitReports = $true }
+    }
+    if ($report.split -and $batch.suite -in 'All','Journey' -and $batch.journeyChecks.Count -ne $linkedIds.Count) {
+        throw "Missing linked test scope $file"
+    }
+    if (($batch.suite -eq 'Conditions' -or ($batch.suite -eq 'All' -and $report.split)) -and !$batch.independentCases) {
+        throw "Missing independent test scope $file"
     }
     if ($batch.independentCases) {
-        if (Compare-Object $conditionIds $batch.independentCases -CaseSensitive) { throw "Unrecognized independent tests $file" }
-        $splitReports = $true
+        if ($batch.suite -notin 'All','Conditions' -or $oldShared -or
+            (Compare-Object $conditionIds $batch.independentCases -CaseSensitive)) { throw "Unrecognized independent tests $file" }
     }
     if ($batch.verdict -notin 'PASS','FAIL','INCOMPLETE','ERROR','DEMO_VERIFIED') { throw "Incomplete batch $file" }
     if ($batch.suite -in 'Demo','Fault','Recovery') { throw 'Fault injection / recovery experiments require separate reporting.' }
@@ -93,6 +108,18 @@ foreach ($file in $SummaryPath) {
                     }
                 }
             } elseif (!$catalog.$id -or $catalog.$id -cne $name) { throw "Catalog mismatch $id" }
+            if ($batch.independentCases -and $id -in $conditionIds) {
+                if ($r.suite -ne $batch.suite -or $r.test -cnotin $conditionJobs[$id] -or
+                    ($id -ceq 'AI-05' -and $r.arguments -cnotmatch '(?:^|\s)-ellenPlatformCheck(?:\s|$)') -or
+                    ($id -ceq 'PM-03' -and $r.arguments -cnotmatch ('(?:^|\s)-ellen' + $r.test.Substring(3) + 'Key(?:\s|$)'))) {
+                    throw "Unexpected independent test $id in $path"
+                }
+            }
+            if (($id -in $conditionIds -and [bool]$batch.independentCases -ne $splitReports) -or
+                ($splitReports -and ($id -in $linkedIds -or ($id -ceq 'E2E-01' -and !$report.split)))) {
+                $skipped[$id] = $true
+                continue
+            }
             $item = @($r.cases | Where-Object caseId -eq $id)
             $node = @($doc.SelectNodes('//test-case') | Where-Object { $_.GetAttribute('fullname') -ceq $name })
             $invalid = @($r.issues | Where-Object { $_ -notmatch '^[A-Za-z0-9_.-]+ (SETUP|NOT_RUN)$' }).Count -gt 0
@@ -173,10 +200,11 @@ foreach ($file in $SummaryPath) {
         }
     }
 }
-# A historical observation never substitutes for an independent input path.
-if ($splitReports) { foreach ($id in $conditionIds) { $shared.Remove($id) } }
 # Never use standalone ONNX fixtures for the linked tests.
 foreach ($cid in $shared.Keys) { $results[$cid] = $shared[$cid] }
+if ($skipped.Count) {
+    Write-Warning "Excluded records from a different test scope: $(($skipped.Keys | Sort-Object) -join ', ')."
+}
 if ($shared['PM-03'].Count -gt 1 -and $shared['PM-03'].Unknown.status -eq 'Incomplete') {
     $shared['PM-03'].Remove('Unknown')
 }

@@ -5,7 +5,7 @@
 | 테스트 항목과 검증 방법 | 브라우저 | [테스트 구성](#테스트-구성) |
 | 원본 게임에서 테스트 실행 | Windows, PowerShell, Unity, 2D Game Kit | [Unity에서 실행](#unity에서-실행) |
 | 설치한 프로젝트에서 테스트 선택 | Unity 에디터 또는 Windows와 .NET Framework 4.8 | [Unity 에디터 실행기](#unity-에디터-실행기) · [Windows 실행기](#windows-실행기) |
-| 메인 시나리오 또는 전체 테스트 실행 | 위 Unity 환경에 Python, NumPy, PyTorch 추가 | [최종 모델 환경 준비](#메인-시나리오-테스트) |
+| 메인 시나리오 또는 전체 테스트 실행 | 위 Unity 환경에 Python, NumPy, PyTorch 추가 | [최종 모델 환경 준비](#메인-시나리오-연동-테스트) |
 | 직접 실행한 결과를 TC별로 집계 | Windows, PowerShell | [엑셀 결과본 만들기](#엑셀-결과본-만들기) |
 | Unity 없이 자동화 도구 검사 | Windows, PowerShell | [샘플로 집계 확인](#샘플로-집계-확인) · [기록 검사](#기록-검사) |
 
@@ -14,7 +14,7 @@
 [TC 명세서 57건](TestCases.xlsx) · [테스트 범위와 통과 기준](TestStrategy.md) · [TC별 테스트 코드](../Config/CaseCatalog.json)
 
 - **[기능 테스트 18건](TestStrategy.md#기능-테스트)** · 열쇠 보유 조건, 피격과 부활, [키 입력 재생](../Assets/AIAutomation/GameplayReplay.cs) 후 게임 반응 등 확인
-- **[메인 시나리오 연동 테스트 9건](TestStrategy.md#주요-기능-자동-플레이-테스트)** · [최종 모델로 16구간을 연속 플레이](../Assets/Tests/PlayMode/FinalJourneyTests.cs)하며 메인 시나리오 1건과 진행 중 기능 8건 확인
+- **[메인 시나리오 연동 테스트 9건](TestStrategy.md#메인-시나리오-연동-테스트)** · [최종 모델로 16구간을 연속 플레이](../Assets/Tests/PlayMode/FinalJourneyTests.cs)하며 메인 시나리오 1건과 진행 중 기능 8건 확인
 - **[독립 기능 테스트 4건](#독립-기능-테스트)** · 구간별 모델과 지정 입력으로 열쇠 획득 시점, 발판 탑승, 추락 후 재시도 조건 재현
 - **결함 재현 및 검출** · [상자 조작 불능 재현](#상자-조작-불능-재현) · [Key1 소실 검출](#key1-소실-검출)
 
@@ -70,7 +70,7 @@ $output = Join-Path (Split-Path -Parent $report) "TestCases_$(Get-Date -Format y
 **메인 시나리오(E2E-01) 집계 모델 선택**
 
 - `-JourneyModel Final`(기본값) · `best-9034.pt` 기록만 집계. 이전 ONNX 모델의 기록만 있으면 경고 표시 후 E2E-01은 Incomplete로 유지
-- `-JourneyModel Legacy` · 위 `$reports`에 포함된 이전 ONNX 모델의 결과로 별도 집계. Plan, Progress, 메인 시나리오 시트에 ‘이전 모델 비교용’ 표시
+- `-JourneyModel Legacy` · 위 `$reports`에 포함된 이전 ONNX 모델의 결과로 별도 집계. 결과본의 Plan과 Progress에서 ‘이전 모델 비교용’ 표시 확인
 
 ```powershell
 $comparison = Join-Path (Split-Path -Parent $report) "TestCases_Legacy_$(Get-Date -Format yyyyMMdd-HHmmss).xlsx"
@@ -79,8 +79,10 @@ $comparison = Join-Path (Split-Path -Parent $report) "TestCases_Legacy_$(Get-Dat
 
 **TC별 집계 기준**
 
-- 같은 TC와 실행 조건별로 최신 결과 사용. 연동 기능 8건은 해당 조건을 실제로 확인한 회차 우선. 이전 방식의 메인 시나리오 기록으로 독립 기능 4건을 대신 집계하지 않음
+- 같은 TC와 같은 조건으로 재실행한 경우 최신 결과 사용. 연동 기능 8건은 해당 조건을 실제로 확인한 회차 우선
 - `Journey`와 `Conditions`를 따로 실행한 경우 두 실행의 `summary.json`을 위 `$reports`에 지정하면 13건 집계 가능
+- **실행 조건이 다른 기록을 함께 선택한 경우** · 현재 방식의 `Journey`, `Conditions`, `All` 중 하나라도 포함하면 연동 9건과 독립 기능 4건에 구간별 단독 실행이나 이전 방식의 기록을 반영하지 않음. 예를 들어 `Journey`와 `AIStage -Stage Zone4b`만 선택하면 연동 9건만 집계하고 독립 기능 4건은 Incomplete로 유지
+- **구간별 단독 실행 결과 확인** · 단독 실행의 `summary.json`만 지정해 별도 결과본 생성. 발판 탑승 후 모델이 계속 조작한 기록과 모든 키를 놓은 상태에서 이동한 기록은 구분
 - PM-03은 `Conditions` 또는 `All`에서 첫 방문과 재방문 경로를 각각 실행해 두 경로 모두 통과해야 Pass. 한쪽만 단독 실행해 통과한 경우 Incomplete
 - 상자 밀기는 3회 모두 통과해야 Pass
 - 누락된 조건은 Incomplete로 표시하되 이미 확인한 Fail과 Blocked 우선 표시
@@ -213,14 +215,14 @@ $unity = (Read-Host 'Unity.exe 전체 경로').Trim().Trim('"')
 
 **`Unit PASS  8/8`이면 단위 테스트 실행 환경 준비 완료**
 
-- 메인 시나리오와 전체 테스트는 [Python 환경](#메인-시나리오-테스트)도 필요
+- 메인 시나리오와 전체 테스트는 [Python 환경](#메인-시나리오-연동-테스트)도 필요
 - 첫 실행 시 에셋을 가져오는 데 시간이 걸릴 수 있으므로 콘솔의 `starting` 옆 `Editor.log`에서 진행 상황 확인
 - 새 PowerShell 창에서는 저장소 폴더로 이동해 2단계의 `$project`부터 다시 지정
 
 ## Unity 에디터 실행기
 
 1. [설치](#unity에서-실행)를 마친 QA용 게임 프로젝트를 Unity에서 열고 스크립트 컴파일 완료 후 **Tools → QA Automation** 선택
-2. 첫 실행 시 **경로 및 연동 설정 → QA 저장소**에 `Build-Launcher.cmd`와 `Tools`가 있는 저장소 최상위 폴더 지정. [QA 전용 Python 환경](#메인-시나리오-테스트) 사용 시 **Python (선택)**을 비워 두고 **Python 자동 선택 · 저장소 .venv** 표시 확인. `ELLEN_QA_PYTHON` 환경 변수가 있으면 해당 경로 우선 사용
+2. 첫 실행 시 **경로 및 연동 설정 → QA 저장소**에 `Build-Launcher.cmd`와 `Tools`가 있는 저장소 최상위 폴더 지정. [QA 전용 Python 환경](#메인-시나리오-연동-테스트) 사용 시 **Python (선택)**을 비워 두고 **Python 자동 선택 · 저장소 .venv** 표시 확인. `ELLEN_QA_PYTHON` 환경 변수가 있으면 해당 경로 우선 사용
 3. 실행 전 씬의 미저장 변경 사항 정리. **테스트 범위**에서 **전체 테스트 57건**, **메인 시나리오 연동 테스트 9건**, **독립 기능 테스트 4건** 또는 원하는 항목을 고른 뒤 **테스트 실행** 선택. 실행 중에는 에디터의 Play 버튼 조작 및 같은 프로젝트에서 Windows 실행기 시작 금지
 4. PlayMode에서는 **Game** 탭 유지. 테스트 묶음별로 실행기가 Play Mode에 자동 진입한 뒤 종료. **실행 중지**로 중단한 기록은 완료 결과에서 제외
 5. **실행 결과**에서 TC별 결과와 소요 시간 확인. 실패한 TC는 [실패 기록](#실패-기록)에서 스크린샷과 오류 로그 확인. **결과 폴더**에서 전체 `Results.xml`과 `Editor.log` 확인 가능. **이전 기록**에서는 `editor-results.json`이 있는 실행 폴더 선택
@@ -250,10 +252,10 @@ $report = (Read-Host 'Unity 에디터에서 실행한 summary.json 전체 경로
 1. [Unity 프로젝트 준비 및 QA 파일 설치](#unity에서-실행) 후 Unity에서 해당 프로젝트 닫기
 2. 저장소 최상위의 [Build-Launcher.cmd](../Build-Launcher.cmd) 더블클릭. Windows에 포함된 .NET Framework 컴파일러로 [실행기 소스](../Tools/Launcher) 빌드 후 실행. 다음부터는 같은 폴더의 **UnityQA.exe** 더블클릭
 3. 첫 실행 시 **경로 설정**에서 QA 파일을 설치한 프로젝트 폴더(`Assets`, `Packages`, `ProjectSettings`가 보이는 위치)와 `Unity.exe` 선택 후 저장. 두 경로는 `%LOCALAPPDATA%\UnityGameQA\Launcher`에 저장소 위치별로 보관
-4. 왼쪽에서 테스트 선택. **기능 테스트**와 **주요 기능 자동 플레이**는 오른쪽 목록에서 항목 선택
+4. 왼쪽에서 테스트 선택. **기능 테스트**와 **구간별 단독 실행**은 오른쪽 목록에서 항목 선택
 5. **테스트 실행** 버튼을 한 번 눌러 시작
 
-기본 항목은 **메인 시나리오 연동 테스트**의 **메인 시나리오 · best-9034.pt**(9건). 메인 시나리오와 전체 테스트는 실행기를 열기 전에 [Python 환경](#메인-시나리오-테스트) 준비. **독립 기능 테스트**(4건)는 Python 없이 실행 가능. 이전 ONNX 모델 비교는 메인 시나리오 목록에서 별도 선택
+기본 항목은 **메인 시나리오 연동 테스트**의 **메인 시나리오 · best-9034.pt**(9건). 메인 시나리오와 전체 테스트는 실행기를 열기 전에 [Python 환경](#메인-시나리오-연동-테스트) 준비. **독립 기능 테스트**(4건)는 Python 없이 실행 가능. 이전 ONNX 모델 비교는 메인 시나리오 목록에서 별도 선택
 
 | 설정 | 적용 범위 |
 |---|---|
@@ -271,6 +273,7 @@ $report = (Read-Host 'Unity 에디터에서 실행한 summary.json 전체 경로
 - **결과 폴더 열기** · 해당 실행의 요약, Unity XML, 로그 확인. 테스트 기준 미충족은 FAIL, 테스트 실행이나 결과 수집 오류는 ERROR로 표시
 - **엑셀 결과 저장** · 선택한 실행 한 번만 반영. 이전 모델로 실행한 메인 시나리오는 이전 모델 기준으로 저장. 미실행 항목은 Incomplete로 유지. 여러 실행을 합칠 때는 [엑셀 결과본 만들기](#엑셀-결과본-만들기) 참고
 - **Qase 등록** · **Qase 설정**에서 프로젝트 코드와 API 토큰을 한 번 저장한 뒤 최근 실행의 날짜 확인. 선택한 실행을 Qase의 Test Run 한 건으로 등록. 기존 기록은 재실행 불필요. [계정 설정과 결과 확인](Qase.md)
+- **PM-03 단독 실행** · 첫 방문 또는 재방문 중 한 경로만 통과하면 실행은 PASS, TC는 Incomplete로 표시. 이 경우 Qase 등록 버튼 비활성화. 두 경로를 함께 검증하려면 **독립 기능 테스트** 또는 **전체 테스트** 선택
 
 실행기는 Windows PowerShell에서 [테스트 실행](../Tools/Run-QA.ps1), [엑셀 저장](../Tools/Export-QAResult.ps1), [Qase 등록](../Tools/Publish-Qase.ps1)을 각각 호출. 각 작업의 PowerShell 프로세스에만 `RemoteSigned` 적용. 로컬 경로 설정 파일과 실행 파일은 저장소에서 제외. 소스 업데이트 후에는 실행기를 닫고 다시 빌드
 
@@ -307,7 +310,7 @@ $report = (Read-Host 'Unity 에디터에서 실행한 summary.json 전체 경로
 | `Respawn` | 강제 복귀와 사망 후 부활 | `Force`와 `Death`의 복귀 위치 및 체력 |
 | `Box` | 일반 밀기와 복합 입력 비교 | 키를 놓은 후 이동·점프 가능 여부 |
 | `Demo` | Key1 정상 보유, 의도적 제거, 제거 옵션 해제 | `PASS → INJECTION_DETECTED → PASS` 순서와 `DEMO_VERIFIED` 확인 |
-| `Journey` | `best-9034.pt`로 16구간 연속 플레이 | [메인 시나리오](TestStrategy.md#메인-시나리오-통과-기준) 1건과 [연동 기능](TestStrategy.md#주요-기능-자동-플레이-테스트) 8건 |
+| `Journey` | `best-9034.pt`로 16구간 연속 플레이 | [메인 시나리오](TestStrategy.md#메인-시나리오-통과-기준) 1건과 [연동 기능](TestStrategy.md#메인-시나리오-연동-테스트) 8건 |
 | `Conditions` | [독립 기능 테스트](TestStrategy.md#독립-기능-테스트) 4건 | 발판 동반 이동, 첫 번째 열쇠 획득과 유지, 상자 위 재착지 후 통과 |
 
 ### 독립 기능 테스트
@@ -321,13 +324,13 @@ Unity 에디터와 Windows 실행기에서 **독립 기능 테스트** 선택 �
 
 | 실행 항목 | TC | 재현할 조건 |
 |---|---|---|
-| `Zone4b` | AI-05 | 상자로 압력판을 작동하고 이동 발판 탑승 후 키 입력 중지 |
+| `Zone4b` | AI-05 | 상자로 압력판을 작동하고 이동 발판 탑승 후 약 0.64초간 모든 키 해제 |
 | `Zone2b` | AI-04 | Key2 보유 상태에서 Zone 2 재방문 시 Key1 획득 |
-| `Retry` | AI-08 | 상자를 민 뒤 추락해 체크포인트 복귀 후 재시도 |
+| `Retry` | AI-08 | Zone 4 입구에서 지팡이, 총, Key1, Key2 지급. 상자를 민 뒤 추락해 체크포인트 복귀 후 재시도 |
 | `KeyFirst`, `KeyReturn` | PM-03 | Zone 1에서 각각 출발해 Zone 2 첫 방문과 재방문에 Key1 획득 후 Zone 4 진입 |
 
 - **공통 설정** · 1배속, 입력 반복, 사격 보조, 정체 시 확률 행동 적용. 이동 보조 없음. 전체 테스트에서도 동일한 [독립 기능 실행 조건](../ReinforcementLearning/README.md#독립-기능-테스트) 사용
-- **발판 동작 재검증** · `Conditions`와 `All`에서는 발판 탑승 후 키를 놓고 이동 거리 확인. 기존 `-Suite AIStage -Stage Zone4b`는 이 대기 절차 없이 모델로 진행
+- **발판 동작 재검증** · `Conditions`와 `All`에서는 발판 탑승 후 키를 놓고 이동 거리 확인. Windows의 **구간별 단독 실행**, Unity 에디터의 **구간별 자동 플레이**, `-Suite AIStage -Stage Zone4b`는 이 대기 절차 없이 모델로 진행
 
 ### 추가 검사
 
@@ -368,7 +371,7 @@ PM-03은 Zone 2에서 보유한 Key1이 Zone 4 진입 후에도 유지되는지 
 - `Fault/Results.xml`의 `INVENTORY_LOST Key1`은 의도한 소실을 검출한 결과
 - `summary.json`의 `verdict`에서 세 회차의 경로 일치 여부와 의도한 소실 검출 여부 확인
 
-### 메인 시나리오 테스트
+### 메인 시나리오 연동 테스트
 
 로컬 Python에서 [best-9034.pt](../ReinforcementLearning/Final/best-9034.pt)를 읽고 127.0.0.1로 Unity와 연결
 
@@ -461,7 +464,7 @@ $series = (Read-Host 'Final9034-로 시작하는 반복 측정 폴더 경로').T
 
 ### 일반 TC 전체 실행
 
-전체 테스트에는 `best-9034.pt`로 실행하는 메인 시나리오가 포함되므로 [Python·NumPy·PyTorch 준비 및 연결 확인](#메인-시나리오-테스트)부터 진행. `-PlanOnly`는 플레이어 빌드나 모델 연결 없이 실행할 항목만 확인
+전체 테스트에는 `best-9034.pt`로 실행하는 메인 시나리오가 포함되므로 [Python·NumPy·PyTorch 준비 및 연결 확인](#메인-시나리오-연동-테스트)부터 진행. `-PlanOnly`는 플레이어 빌드나 모델 연결 없이 실행할 항목만 확인
 
 ```powershell
 .\Tools\Run-QA.ps1 -ProjectPath $project -Suite All -PlanOnly

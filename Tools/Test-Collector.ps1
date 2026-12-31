@@ -283,6 +283,70 @@ $samples = @(79..110 | ForEach-Object {
 Set-Content -LiteralPath $trace -Value $samples -Encoding UTF8
 Assert-QANeutralRide $trace $text
 Write-Output 'OK IndependentRide'
+
+# Two selections can carry the same TC ID with different input contracts.
+# A later ONNX replay must not replace either the verified ride or its peers.
+function New-ScopeSample([string]$Name, [int]$Day, [switch]$Standalone) {
+    $catalog = Get-Content -LiteralPath "$PSScriptRoot/../Config/CaseCatalog.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    $suite = if ($Standalone) { 'All' } else { 'Conditions' }
+    $batch = [ordered]@{ synthetic=$true; suite=$suite; verdict='PASS'; runs=@() }
+    if (!$Standalone) { $batch.independentCases = @(Get-QAConditionIds) }
+    $jobs = @{KeyFirst='PM-03'; KeyReturn='PM-03'; Zone2b='AI-04'; Zone4b='AI-05'; Retry='AI-08'}
+    if ($Standalone) { $jobs.Zone3b='AI-01' }
+    foreach ($job in $jobs.Keys) {
+        $dir = (New-Item -ItemType Directory -Path "$root/$Name/$job").FullName
+        $id = $jobs[$job]
+        $run = [ordered]@{
+            synthetic=$true; suite=$suite; test=$job; runId="$Name/$job"; startedUtc="2000-01-${Day}T00:00:00Z"
+            verdict='PASS'; expectedCases=@{$id=$catalog.$id}; issues=@(); arguments=''
+            cases=@(@{caseId=$id; result='Passed'; classification='PASS'})
+        }
+        if ($job -like 'Key*') {
+            $run.keyPath = $job.Substring(3)
+            $run.arguments = "-ellen$($run.keyPath)Key"
+        }
+        $output = ''
+        if (!$Standalone -and $id -eq 'AI-05') {
+            Copy-Item -LiteralPath $trace -Destination "$dir/trace.jsonl"
+            $run.neutralTraceSha256 = (Get-FileHash -LiteralPath "$dir/trace.jsonl").Hash
+            $run.arguments = '-ellenPlatformCheck'
+            $output = $text
+        }
+        $xml = "<test-case fullname='$($catalog.$id)' result='Passed'><output>$output</output></test-case>"
+        Set-Content -LiteralPath "$dir/Results.xml" -Value $xml -Encoding UTF8
+        $run.xmlSha256 = (Get-FileHash -LiteralPath "$dir/Results.xml").Hash
+        Write-QAJson "$dir/run.json" $run
+        $batch.runs += @{report="$job/run.json"; result='PASS'; runId=$run.runId}
+    }
+    Write-QAJson "$root/$Name/summary.json" $batch
+    "$root/$Name/summary.json"
+}
+$first = New-ScopeSample 'FirstConditions' 11
+$second = New-ScopeSample 'SecondConditions' 12
+$stages = New-ScopeSample 'LaterStages' 13 -Standalone
+$inputs = @("$root/LinkedOnly/summary.json",$first,$stages,$second,"$root/SharedFail/summary.json")
+foreach ($order in 'Forward','Reverse') {
+    if ($order -eq 'Reverse') { [array]::Reverse($inputs) }
+    $mixed = @(& $reader -SummaryPath $inputs -WarningAction SilentlyContinue)
+    $used = @($mixed | Where-Object { $_.attempts.Count })
+    $independent = @($used | Where-Object caseId -in (Get-QAConditionIds))
+    if ($used.Count -ne 13 -or @($used.status -ne 'Pass').Count -or
+        @($independent.attempts).Count -ne 5 -or @($independent.attempts.runId -notlike 'SecondConditions/*').Count -or
+        @($used.attempts.runId -like 'LinkedOnly/*').Count -ne 9) { throw "Mixed scopes $order" }
+    Write-Output "OK IndependentScope$order"
+}
+$only = @(& $reader -SummaryPath @($stages,"$root/LinkedOnly/summary.json") -WarningAction SilentlyContinue)
+if (@($only | Where-Object { $_.caseId -in (Get-QAConditionIds) -and $_.status -eq 'Incomplete' }).Count -ne 4) {
+    throw 'Unverified standalone conditions substituted for the independent tests'
+}
+Write-Output 'OK IndependentScopeMissing'
+$solo = @(& $reader -SummaryPath $stages)
+if (($solo | Where-Object caseId -eq 'AI-05').status -ne 'Pass') { throw 'Lost standalone test' }
+Write-Output 'OK IndependentScopeStandalone'
+Add-Content -LiteralPath "$root/SecondConditions/Zone4b/trace.jsonl" -Value 'changed'
+try { $null = & $reader -SummaryPath $inputs -WarningAction SilentlyContinue; throw 'Accepted a changed neutral trace' }
+catch { if ($_.Exception.Message -notlike 'Missing or changed AI-05*') { throw } }
+Write-Output 'OK IndependentScopeChangedTrace'
 $edge = "ELLEN_QA HANDOFF input=keyboard phase=neutral_ride action=6`nELLEN_QA HANDOFF input=policy phase=after_ride action=38`n"
 $earlier = @($samples | ForEach-Object {
     $row = $_ | ConvertFrom-Json

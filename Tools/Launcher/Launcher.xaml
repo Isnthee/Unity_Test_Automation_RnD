@@ -112,7 +112,7 @@
           <ListBoxItem>독립 기능 테스트</ListBoxItem>
           <ListBoxItem>단위 테스트</ListBoxItem>
           <ListBoxItem>기능 테스트</ListBoxItem>
-          <ListBoxItem>주요 기능 자동 플레이</ListBoxItem>
+          <ListBoxItem>구간별 단독 실행</ListBoxItem>
           <ListBoxItem>Zone 4 추가 검증</ListBoxItem>
           <ListBoxItem>테스트 환경 및 코드</ListBoxItem>
         </ListBox>

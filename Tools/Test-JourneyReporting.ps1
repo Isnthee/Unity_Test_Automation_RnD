@@ -20,6 +20,7 @@ function Read-ReportBook([string]$FileName) {
     $archive = [IO.Compression.ZipFile]::OpenRead($FileName)
     $tc = @{}
     $titles = @()
+    $labels = @{}
     $internalLinks = @()
     try {
         $guideRelation = $false
@@ -41,6 +42,11 @@ function Read-ReportBook([string]$FileName) {
             }
             if ($i -eq 8) { continue }
             $titles += $sheet.SelectSingleNode("//*[local-name()='c' and @r='B2']/*[local-name()='v']").InnerText
+            if ($i -in 1,2,5,6) {
+                foreach ($cell in $sheet.SelectNodes("//*[local-name()='c']")) {
+                    $labels["$i/$($cell.r)"] = $cell.SelectSingleNode("*[local-name()='v']").InnerText
+                }
+            }
             if ($i -eq 1) {
                 $guideLink = $null -ne $sheet.SelectSingleNode("//*[local-name()='hyperlink' and @ref='B13']")
                 $guideLabel = $sheet.SelectSingleNode("//*[local-name()='c' and @r='B13']/*[local-name()='v']").InnerText
@@ -61,7 +67,7 @@ function Read-ReportBook([string]$FileName) {
         }
     } finally { $archive.Dispose() }
     [pscustomobject]@{
-        Cases=$tc; Pass=$total; Titles=$titles; InternalLinks=$internalLinks
+        Cases=$tc; Pass=$total; Titles=$titles; InternalLinks=$internalLinks; Labels=$labels
         GuideLink=$guideLink; GuideLabel=$guideLabel; GuideText=$guideText; GuideRelation=$guideRelation
     }
 }
@@ -86,6 +92,13 @@ $template = Read-ReportBook "$repo/Docs/TestCases.xlsx"
 if ($template.Cases.Count -ne 57 -or @($template.Cases.Values | Where-Object { $_ -cne 'Incomplete' }).Count) {
     throw 'Expected 57 Incomplete cases in the original TC workbook'
 }
+Assert-Report ($template.Labels['2/C21'] -eq '9' -and $template.Labels['2/C26'] -eq '4' -and
+    $template.Labels['5/K13'] -eq 'E2E-01' -and $template.Labels['6/K15'] -eq 'AI-05' -and
+    $template.Labels['6/F15'].Contains('0.64') -and $template.Labels['6/F15'].Contains('0.25') -and
+    $template.InternalLinks -contains "2/B19='메인 시나리오 연동 테스트'!B2" -and
+    $template.InternalLinks -contains "2/B24='독립 기능 테스트'!B2" -and
+    $template.InternalLinks -contains "5/B13='Plan'!C39" -and
+    $template.InternalLinks -contains "6/B15='Plan'!C36") 'template links, linked 9 and independent 4'
 # Box2 fails in All. The legacy model has a later, separate E2E-01 failure.
 $expected = [pscustomobject]@{Cases=@{}; Pass=56}
 foreach ($id in $template.Cases.Keys) {
@@ -101,7 +114,13 @@ Assert-Report (Compare-ReportBook $final $expected) 'all 57 final results and pr
 & $export -SummaryPath $reports -JourneyModel Legacy -OutputPath "$dir/Legacy.xlsx" -WarningAction SilentlyContinue | Out-Null
 $legacy = Read-ReportBook "$dir/Legacy.xlsx"
 Assert-Report (Compare-ReportBook $legacy $prior) 'all 57 legacy results and progress'
-Assert-Report (@($legacy.Titles | Where-Object {$_ -notin $final.Titles}).Count -eq 3) 'comparison labels'
+Assert-Report ($legacy.Labels['5/M13'] -eq 'Legacy ONNX' -and $legacy.Labels['1/C39'].Contains('-LegacyJourney') -and
+    !($legacy.Labels.Values -match 'best-9034\.pt') -and $final.Labels['5/M13'] -eq 'best-9034.pt') 'comparison labels'
+foreach ($book in $final,$legacy) {
+    Assert-Report ($book.Labels['1/C36'].Contains('-Stage Zone4b') -and
+        !$book.Labels['6/F15'].Contains('0.64') -and !($book.Labels.Values -match '-Suite Conditions') -and
+        $book.Labels['1/C17'].Contains('샘플 데이터')) 'single-stage and sample instructions'
+}
 $tagged = @(($legacy.Titles + $final.Titles) | Where-Object { $_.StartsWith('[샘플] ') })
 Assert-Report ($tagged.Count -eq 14 -and !($template.Titles -match '^\[샘플\]')) 'sample labels on all seven sheets for both models'
 Assert-Report ($template.GuideLink -and $template.GuideRelation -and (Test-PortableGuide $final) -and
@@ -113,10 +132,10 @@ $editorBatch | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $editorPath -E
 & $export -SummaryPath $editorPath -OutputPath "$dir/Editor.xlsx" | Out-Null
 $editor = Read-ReportBook "$dir/Editor.xlsx"
 Assert-Report ((Test-PortableGuide $editor) -and $editor.GuideText.Contains('QA Automation') -and
-    @($editor.Titles -match 'Unity Editor').Count -eq 3 -and (Compare-ReportBook $editor $expected)) 'portable Unity editor instructions and results'
+    $editor.Labels['5/B2'].Contains('Unity Editor') -and (Compare-ReportBook $editor $expected)) 'portable Unity editor instructions and results'
 $expectedLinks = $template.InternalLinks -join '|'
-Assert-Report ($template.InternalLinks.Count -eq 189 -and
-    @(@($final,$legacy,$editor) | Where-Object { ($_.InternalLinks -join '|') -cne $expectedLinks }).Count -eq 0) 'all 189 internal links preserved'
+Assert-Report (@(@($final,$legacy,$editor) | Where-Object { ($_.InternalLinks -join '|') -cne $expectedLinks }).Count -eq 0) `
+    "all $($template.InternalLinks.Count) internal links preserved"
 & $export -SummaryPath @($legacyPath,$all) -OutputPath "$dir/Reverse.xlsx" -WarningAction SilentlyContinue | Out-Null
 Assert-Report (Compare-ReportBook (Read-ReportBook "$dir/Reverse.xlsx") $expected) 'later legacy failure listed first'
 

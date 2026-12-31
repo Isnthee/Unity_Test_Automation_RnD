@@ -6,7 +6,7 @@ Unity Test Framework로 2D Game Kit의 테스트 실행부터 결과 집계, 실
 
 - **테스트 범위** · Zone 1~4 (보스방 입장 및 전투 제외)
 - **테스트 구성** · 게임 테스트 39건과 테스트 환경·자동화 코드 검증 18건, 총 57건
-- **자동 플레이** · [메인 시나리오 연동 테스트](#메인-시나리오-테스트) 9건과 [독립 기능 테스트](#독립-기능-테스트) 4건. 완주 여부와 각 기능의 결과를 별도로 집계
+- **자동 플레이** · [메인 시나리오 연동 테스트](#메인-시나리오-연동-테스트) 9건과 [독립 기능 테스트](#독립-기능-테스트) 4건. 완주 여부와 각 기능의 결과를 별도로 집계
 - **결과 보고** · Unity XML과 플레이 기록 대조 후 TC별 결과를 엑셀에 저장하거나 Qase에 등록
 
 [TC 명세서](Docs/TestCases.xlsx) · [테스트 범위와 통과 기준](Docs/TestStrategy.md) · [Qase 첨부 화면](#실패-기록-수집과-qase-자동-첨부) · [설치 및 실행](Docs/SetupGuide.md)
@@ -39,9 +39,16 @@ Unity Test Framework로 2D Game Kit의 테스트 실행부터 결과 집계, 실
 
 Unity Test Framework에서 EditMode 26회와 PlayMode 26회 실행. 메인 시나리오에서 확인한 기능 8건은 별도 TC로 집계. 열쇠 획득 경로 2회와 상자 조작 3회는 각각 1건으로 집계
 
+<details>
+<summary>엑셀 Progress 시트 · 전체 57건 및 분류별 결과</summary>
+
+![엑셀 자동 집계 결과. 단위 8/8, 기능 17/18, 메인 시나리오 연동 9/9, 독립 기능 4/4, 환경 및 자동화 코드 18/18 통과](Docs/Media/excel-progress.png)
+
+</details>
+
 ### Windows 실행기 재검증
 
-| [메인 시나리오 연동 테스트](#메인-시나리오-테스트) · 9건 Pass | [독립 기능 테스트](#독립-기능-테스트) · 4건 Pass |
+| [메인 시나리오 연동 테스트](#메인-시나리오-연동-테스트) · 9건 Pass | [독립 기능 테스트](#독립-기능-테스트) · 4건 Pass |
 |---|---|
 | ![Windows 실행기에서 메인 시나리오와 연동 기능 8건 통과](Docs/Media/windows-journey.png) | ![Windows 실행기에서 열쇠 경로 2회를 포함해 5회 실행 후 4건 통과](Docs/Media/windows-conditions.png) |
 
@@ -57,11 +64,11 @@ Unity Test Framework에서 EditMode 26회와 PlayMode 26회 실행. 메인 시�
 - [테스트 코드 수정](Assets/AIAutomation/GameplayReplay.cs#L390-L419) · 문이 통로를 막지 않을 때까지 최대 4초 대기
 - **재검증** · 캐릭터가 열린 문을 통과하는 동작 확인 후 Pass
 
-## 메인 시나리오 테스트
+## 메인 시나리오 연동 테스트
 
 - **캐릭터 조작** · [best-9034.pt](ReinforcementLearning/Final/best-9034.pt)에서 지형, 적, 다음 목표의 상대 위치를 바탕으로 키 입력 선택
 - **[PlayMode 테스트](Assets/Tests/PlayMode/FinalJourneyTests.cs)** · 씬 전환, 보유 아이템, 조작 재개, 배경음악 출력 및 보스방 입장 안내 확인
-- **[연동 기능 8건](Assets/Tests/PlayMode/FinalJourneyChecks.cs)** · 지역 이동, 배경음악, 무기 획득, 기둥 파괴, 적 처치와 Key2 획득, 사격 스위치, 다리 스위치와 Key3 획득을 [항목별로 확인](Docs/TestStrategy.md#주요-기능-자동-플레이-테스트)
+- **[연동 기능 8건](Assets/Tests/PlayMode/FinalJourneyChecks.cs)** · 지역 이동, 배경음악, 무기 획득, 기둥 파괴, 적 처치와 Key2 획득, 사격 스위치, 다리 스위치와 Key3 획득을 [항목별로 확인](Docs/TestStrategy.md#메인-시나리오-연동-테스트)
 
 [기존 Windows 플레이어 반복 테스트](Docs/SetupGuide.md#메인-시나리오-반복-측정) · 매회 Zone 1 출발, 1배속, 배경음악 켬, 조작 보조 없음
 
@@ -76,9 +83,9 @@ Unity Test Framework에서 EditMode 26회와 PlayMode 26회 실행. 메인 시�
 | TC | 실행 조건 | 기대 결과 |
 |---|---|---|
 | PM-03 | Zone 2 첫 방문에 Key1을 획득하는 경로와 재방문에 획득하는 경로로 각각 진행 | 두 경로 모두 Zone 4 진입 후 무기 2종과 열쇠 2개 유지 |
-| AI-04 | Key2만 가진 상태로 Zone 2 귀환 지점에서 시작 | Key1 획득 후 출구까지 열쇠 2개 유지 |
-| AI-05 | 상자를 압력판에 올리고 발판 탑승 후 약 0.64초간 모든 키 해제 | 발판을 따라 캐릭터가 같은 방향으로 이동. 이후 적 처치와 스위치 사격 후 문 통과 |
-| AI-08 | 상자로 다리를 만든 뒤 산성 웅덩이에 추락 | 체력 4로 체크포인트 복귀, 열린 문과 아이템 유지 및 추가 피해 없이 건너기 |
+| AI-04 | 지팡이, 총, Key2를 지급한 뒤 Zone 2 귀환 지점에서 시작 | Key1 획득 후 출구까지 열쇠 2개 유지 |
+| AI-05 | 상자를 압력판에 올리고 발판 탑승 후 약 0.64초간 모든 키 해제 | 발판과 캐릭터가 같은 방향으로 각각 0.25 초과 이동. 이후 적 처치와 스위치 사격 후 문 통과 |
+| AI-08 | Zone 4 입구에서 무기 2종과 열쇠 2개를 지급한 뒤 상자를 밀고 산성 웅덩이에 추락 | 체력 4로 체크포인트 복귀, 열린 문과 아이템 유지 및 추가 피해 없이 건너기 |
 
 ## Qase 등록과 결과 대조
 
@@ -87,7 +94,7 @@ Unity Test Framework에서 EditMode 26회와 PlayMode 26회 실행. 메인 시�
 - **최초 등록** · 엑셀 명세서의 사전 조건, 테스트 절차, 기대 결과를 바탕으로 Qase에 TC 생성
 - **재실행** · 기존 TC에 새 실행 이력 추가
 
-![Qase Test Run #5 전체 화면. 상자 조작 실패와 기능 테스트 통과 목록, 우측의 진행률 및 소요 시간](Docs/Media/qase-test-run.png)
+![Qase Test Run #5 전체 화면. 메인 시나리오 연동 9건과 독립 기능 4건의 결과, 오른쪽의 전체 진행률과 소요 시간](Docs/Media/qase-test-run.png)
 
 **Test Run #5** · [Qase API](Tools/QaseApi.ps1)로 재조회한 57건 모두 엑셀의 TC별 결과와 일치. 실행 시간은 Unity XML과 대조
 
@@ -165,12 +172,12 @@ Zone 4 진입 후 소지품과 조작권이 복원된 시점에 필수 아이템
 | 경로 | 확인할 내용 |
 |---|---|
 | [Docs](Docs) | [테스트 범위와 통과 기준](Docs/TestStrategy.md), [TC 명세서](Docs/TestCases.xlsx), [설치와 실행](Docs/SetupGuide.md), [Qase 연동](Docs/Qase.md) |
-| [Assets/Tests](Assets/Tests) | 단위 및 기능 테스트, 주요 기능 자동 플레이 테스트, 메인 시나리오 테스트, 테스트 환경 및 자동화 코드 검증 |
+| [Assets/Tests](Assets/Tests) | 단위 테스트, 기능 테스트, 메인 시나리오 연동 테스트, 독립 기능 테스트, 테스트 환경 및 자동화 코드 검증 |
 | [QaWindow.cs](Assets/Tests/Editor/QaWindow.cs) · [QaRunner.cs](Assets/Tests/Editor/QaRunner.cs) | 에디터에서 실행 범위 선택, TestRunnerApi로 EditMode와 PlayMode 순차 실행, TC별 결과 조회 |
 | [Assets/FinalRoute](Assets/FinalRoute) · [Tools/FinalRoute](Tools/FinalRoute) | 메인 시나리오 게임 상태 관측, 모델 추론, 가상 키보드 입력과 결과 기록 |
 | [Assets/AIAutomation](Assets/AIAutomation) | 정책 전환, 가상 키보드 입력, 관측 및 재생 |
 | [Config](Config) | [일반 57건과 진단 6건](Config/CaseCatalog.json), [16개 구간](Config/RouteSpec.json), 시작 조건과 파일 해시 |
-| [Assets/MLAgents/Models](Assets/MLAgents/Models) | 구간별 재검증과 이전 메인 시나리오 비교용 ONNX 모델 16개 |
+| [Assets/MLAgents/Models](Assets/MLAgents/Models) | 독립 기능 테스트, 구간별 단독 실행 및 이전 모델 비교용 ONNX 모델 16개 |
 | [ReinforcementLearning](ReinforcementLearning/README.md) | 메인 시나리오 모델 `best-9034.pt`와 모델별 실행 조건 |
 | [Tools](Tools) | [Windows 실행기 소스](Tools/Launcher), [테스트 실행](Tools/Run-QA.ps1), 설치와 결과 집계 스크립트 |
 | [BugReports](BugReports/BUG-001-BoxSoftlock/README.md) | 상자 조작 불능 재현 절차와 입력 조건별 비교 결과 |
@@ -180,7 +187,7 @@ Zone 4 진입 후 소지품과 조작권이 복원된 시점에 필수 아이템
 
 ## 실행 환경
 
-저장소 복제 후 [별도로 준비한 2D Game Kit 프로젝트](Docs/SetupGuide.md#unity에서-실행)에 QA 파일 설치. 메인 시나리오와 전체 테스트는 저장소에서 [QA 전용 Python 환경](Docs/SetupGuide.md#메인-시나리오-테스트) 준비  
+저장소 복제 후 [별도로 준비한 2D Game Kit 프로젝트](Docs/SetupGuide.md#unity에서-실행)에 QA 파일 설치. 메인 시나리오와 전체 테스트는 저장소에서 [QA 전용 Python 환경](Docs/SetupGuide.md#메인-시나리오-연동-테스트) 준비<br>
 [설치와 실행](Docs/SetupGuide.md) · [의존성과 출처](THIRD_PARTY.md)
 
 **Unity 에디터** · [QA Automation](Docs/SetupGuide.md#unity-에디터-실행기)의 **이전 기록**에서 실행 폴더 선택 후 TC별 결과와 소요 시간 조회  

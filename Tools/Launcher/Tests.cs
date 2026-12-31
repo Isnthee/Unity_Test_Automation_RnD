@@ -71,15 +71,15 @@ namespace UnityQA
                 new Preset("Box", "상자를 다시 밀 때 조작 불능 재현", "1건 · 3회", "공격과 웅크리기 입력 후 다시 상자를 밀 때 이동과 점프가 가능한지 확인합니다.")
             },
             new[] {
-                new Preset("Smoke", "Zone 1 → Zone 2  ·  첫 지역 이동", "PM-01", "첫 지역 전환 후 캐릭터 조작 상태를 확인합니다.", true),
+                new Preset("Smoke", "Zone 1 → Zone 2  ·  첫 지역 이동", "PM-01", "Zone 1에서 우측 입력과 이동, HP 5로 Zone 1 완료 후 Zone 2 진입 여부 확인", true),
                 new Preset("Music", "Zone 1 → Zone 2  ·  배경 음악", "PM-06", "지역 전환 시 배경 음악 재생 신호를 확인합니다.", true),
-                new Preset("Key1", "Zone 2  ·  첫 방문에 획득한 열쇠 유지", "PM-03", "첫 방문과 재방문 두 경로 중 첫 방문 조건을 실행합니다.", true," -KeyPath First"),
-                new Preset("Key1", "Zone 2  ·  재방문에 획득한 열쇠 유지", "PM-03", "첫 방문과 재방문 두 경로 중 재방문 조건을 실행합니다.", true," -KeyPath Return"),
+                new Preset("Key1", "Zone 2  ·  첫 방문에 획득한 열쇠 유지", "PM-03", "첫 방문 획득 경로만 확인. 두 경로를 함께 검증하려면 독립 기능 테스트 선택", true," -KeyPath First"),
+                new Preset("Key1", "Zone 2  ·  재방문에 획득한 열쇠 유지", "PM-03", "재방문 획득 경로만 확인. 두 경로를 함께 검증하려면 독립 기능 테스트 선택", true," -KeyPath Return"),
                 Stage("Zone2b","AI-04","Zone 2  ·  재방문 시 열쇠 획득","이미 보유한 열쇠를 유지한 채 놓친 열쇠를 습득하는지 확인합니다."),
                 Stage("Zone3b","AI-01","Zone 3  ·  지팡이와 총 획득","발판 이동 후 무기 2종의 획득 여부를 확인합니다."),
                 Stage("Zone3c","AI-02","Zone 3  ·  기둥 파괴 후 통과","기둥 파괴 후 통로를 실제로 지나가는지 확인합니다."),
                 Stage("Zone3d","AI-03","Zone 3  ·  몬스터 처치 및 열쇠 획득","몬스터 처치와 열쇠 획득을 각각 확인합니다."),
-                Stage("Zone4b","AI-05","Zone 4  ·  상자와 압력판, 이동 발판","압력판 작동과 발판 이동, 전투 및 문 통과를 확인합니다."),
+                Stage("Zone4b","AI-05","Zone 4  ·  상자와 압력판, 이동 발판","발판 탑승 후에도 모델이 조작. 키를 놓아도 발판과 함께 이동하는지 확인하려면 독립 기능 테스트 선택"),
                 Stage("Zone4f","AI-06","Zone 4  ·  사격으로 문 열기","스위치 적중과 문 통과를 확인합니다."),
                 Stage("Zone4g","AI-07","Zone 4  ·  마지막 열쇠 획득","다리 스위치 작동 후 열쇠 3개를 모두 보유하는지 확인합니다."),
                 new Preset("Retry","Zone 4  ·  추락 후 상자를 이용해 재시도","AI-08","상자를 밀 때까지 모델이 조작하고 추락과 재시도는 지정한 입력으로 진행합니다.",true),
@@ -171,6 +171,11 @@ namespace UnityQA
                 && new HashSet<string>(expected,StringComparer.Ordinal).SetEquals(actual);
         }
         public bool CanExport { get { return verdict == "PASS" || verdict == "FAIL" || verdict == "INCOMPLETE"; } }
+        // A successful single route leaves PM-03 incomplete. A failed route is reportable.
+        public bool NeedsOtherKeyPath
+        {
+            get { return suite == "Key1" && verdict == "PASS" && runs != null && runs.Length == 1; }
+        }
         public bool Finished { get { return CanExport || verdict == "ERROR"; } }
         public Part SharedJourney
         {
@@ -306,6 +311,7 @@ namespace UnityQA
         public string Describe(string dir)
         {
             if (verdict == "ERROR") return "실행 환경 또는 결과 수집 오류입니다. 결과 폴더의 run.json과 Editor.log를 확인하세요.";
+            if (NeedsOtherKeyPath) return "한 경로 통과  ·  PM-03 Incomplete  ·  두 경로 확인 후 Qase 등록 가능";
             var journey = SharedJourney;
             if (caseStatuses!=null && (suite=="Conditions" || journey!=null)) return DescribeSplit(dir);
             if (journey != null) return DescribeShared(journey,dir);
