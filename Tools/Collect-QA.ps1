@@ -1,4 +1,6 @@
 # Shared NUnit result processing. This file does not start Unity.
+. (Join-Path $PSScriptRoot 'JourneyChecks.ps1')
+
 function Write-QAJson {
     param([string]$Path, $Value)
     $json = ConvertTo-Json -InputObject $Value -Depth 12
@@ -218,6 +220,10 @@ function Complete-QAResult {
             if ($caseId -like 'PM-04.*' -and $status -eq 'Passed' -and $outputText -notmatch 'ELLEN_QA DOOR ') {
                 $issues.Add("Door evidence missing $caseId")
             }
+            if ($caseId -eq 'AI-05' -and $status -eq 'Passed' -and $Record.arguments -match '(?:^|\s)-ellenPlatformCheck(?:\s|$)') {
+                Assert-QANeutralRide $tracePath $outputText
+                $Record.neutralTraceSha256 = (Get-FileHash -LiteralPath $tracePath).Hash
+            }
             if ($caseId -eq 'PM-06' -and $status -eq 'Passed') {
                 foreach ($phase in 'before','during','transition','stopped') {
                     if ($outputText -notmatch "ELLEN_QA MUSIC phase=$phase ") { $issues.Add("Music evidence missing $phase") }
@@ -243,6 +249,25 @@ function Complete-QAResult {
             if (($checkExit -and $Record.exitCode -ne $failureCode) -or $Record.unityResult -notlike 'Failed*') { $issues.Add('Failure/exit code mismatch') }
         } elseif (($checkExit -and $Record.exitCode -ne 0) -or $Record.unityResult -ne 'Passed' -or $passed -ne $expected.Count) {
             $issues.Add('Incomplete or inconsistent success')
+        }
+        # Keep the XML totals, player exit code and original E2E verdict intact.
+        # Only jobs planned for the new observer may contribute shared checks.
+        if ($Record.journeyChecksRequired) {
+            if (!$finalJourney) { throw 'Unexpected shared checks on a non-final test' }
+            $Record.journeyChecks = @(Read-QAJourneyChecks $logPath -LegacyShared:([bool]$Record.legacyShared))
+            foreach ($check in $Record.journeyChecks) {
+                $derived = ConvertTo-QAJourneyCase $check
+                if ($check.caseId -eq 'PM-03') { $Record.keyPath = $check.keyPath }
+                $cases.Add($derived)
+                $eventFile.WriteLine((ConvertTo-Json -Depth 5 -Compress -InputObject ([ordered]@{
+                    runId=$Record.runId; caseId=$derived.caseId; seq=(++$sequence); event='FINAL_CHECK'
+                    required=$check.required; facts=$check.facts; optional=$check.optional; keyPath=$check.keyPath
+                })))
+                $eventFile.WriteLine((ConvertTo-Json -Compress -InputObject ([ordered]@{
+                    runId=$Record.runId; caseId=$derived.caseId; seq=(++$sequence); event='RESULT'
+                    result=$derived.result; classification=$derived.classification; message=$derived.message
+                })))
+            }
         }
         if ($Record.platform -eq 'PlayMode' -and !$finalJourney) {
             if (!$Record.actualConfig) { $issues.Add('No runtime configuration') }
@@ -273,7 +298,8 @@ function Complete-QAResult {
     $Record.verdict = if ($issues.Count) { 'ERROR' }
         elseif ($Record.test -eq 'Fault' -and $Record.failed -eq 1 -and $injection -and $removed -eq 1 -and
             $cases[0].message -match '^\s*INVENTORY_LOST Key1 remaining=Staff,Gun,Key2\s') { 'INJECTION_DETECTED' }
-        elseif ($Record.test -eq 'Fault' -or $Record.failed) { 'FAIL' }
+        elseif ($Record.test -eq 'Fault' -or $Record.failed -or
+                ($Record.journeyChecksRequired -and @($cases | Where-Object { $_.classification -in 'SETUP','ASSERTION_FAILED' }).Count)) { 'FAIL' }
         else { 'PASS' }
     Write-QAJson (Join-Path $Directory 'run.json') $Record
     # Only live launchers opt in. Evidence I/O must never change the verdict or
@@ -297,6 +323,21 @@ function Add-QARunToSummary($Summary, $Record) {
         $entry.recoveries = $Record.recoveries
         $entry.resumed = $Record.resumed
     }
+    if ($Record.journeyChecksRequired) {
+        $entry.keyPath = $Record.keyPath
+        $entry.caseStatuses = [ordered]@{}
+        foreach ($case in $Record.cases) {
+            $status = Get-QAJourneyStatus $case
+            # A single run can only cover one of the two required paths.
+            if ($case.caseId -eq 'PM-03' -and $status -eq 'Pass') { $status = 'Incomplete' }
+            if ($Record.issues.Count) { $status = 'Blocked' }
+            $entry.caseStatuses[$case.caseId] = $status
+        }
+        foreach ($state in 'Pass','Fail','Blocked','Incomplete') {
+            $field = switch ($state) { 'Pass' { 'Passed' } 'Fail' { 'Failed' } default { $state } }
+            $entry["case$field"] = @($entry.caseStatuses.Values | Where-Object { $_ -eq $state }).Count
+        }
+    }
     if ($Record.expectedCases['PM-03']) {
         $entry.keyPath = $Record.keyPath
         $entry.removals = $Record.removals
@@ -315,5 +356,30 @@ function Complete-QABatch($Summary, $Observed, [int]$Attempts) {
                 ($Summary.runs.removals -join ',') -eq '0,1,0' -and ($Summary.runs.keyPath -join ',') -in 'First,First,First','Return,Return,Return') { 'DEMO_VERIFIED' }
         elseif ($Summary.missingIds.Count -or $Observed.Count -ne $Attempts) { 'ERROR' }
         elseif ($Summary.suite -eq 'Demo' -or $verdicts -match 'FAIL|INJECTION_DETECTED') { 'FAIL' }
+        elseif (@($Summary.runs | Where-Object { $_.caseIncomplete -gt 0 }).Count) { 'INCOMPLETE' }
         else { 'PASS' }
+}
+
+# The two launchers use the same XML-verified rollup as Excel. In particular
+# PM-03 is one case with two mandatory paths and TC-BOX-001 has three trials.
+function Write-QACompletedSummary($SummaryPath,$Summary) {
+    Write-QAJson $SummaryPath $Summary
+    if ($Summary.verdict -eq 'ERROR' -or (!$Summary.independentCases -and !$Summary.journeyChecks)) { return }
+    try {
+        $rows = @(& "$PSScriptRoot/Get-QACaseResults.ps1" -SummaryPath $SummaryPath |
+            Where-Object { $_.caseId -in $Summary.plannedIds })
+        if ($rows.Count -ne $Summary.plannedIds.Count -or @($rows.attempts).Count -ne $Summary.expectedAttempts) {
+            throw 'Inconsistent TC totals'
+        }
+        $Summary.caseStatuses = [ordered]@{}
+        foreach ($row in $rows) { $Summary.caseStatuses[$row.caseId] = $row.status }
+        if ($rows.status -contains 'Fail' -or $rows.status -contains 'Blocked') { $Summary.verdict='FAIL' }
+        elseif ($rows.status -contains 'Incomplete') { $Summary.verdict='INCOMPLETE' }
+        Write-QAJson $SummaryPath $Summary
+        $rows
+    } catch {
+        $Summary.verdict = 'ERROR'
+        Write-QAJson $SummaryPath $Summary
+        throw
+    }
 }

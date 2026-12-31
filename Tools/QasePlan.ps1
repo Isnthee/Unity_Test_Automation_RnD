@@ -1,6 +1,7 @@
 ﻿# Read only the title, test condition, steps, expected result and ID of each TC.
 # The template is authoritative. Never send the workbook or its reference images.
 . "$PSScriptRoot/QaseAttachments.ps1"
+. "$PSScriptRoot/JourneyChecks.ps1"
 function Get-QaseDefinitions {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     Add-Type -AssemblyName System.IO.Compression
@@ -46,10 +47,27 @@ function Get-QaseComment($Row, $Batch) {
     $lines = @("TC $($Row.caseId) / $($Batch.batchId)")
     if ($Batch.executionMode -ceq 'UnityEditor') { $lines += 'Unity Editor · Tools → QA Automation' }
     if ($Row.caseId -ceq 'E2E-01') { $lines += 'best-9034.pt · 1배속 · 배경음악 켬 · 조작 보조 없음' }
+    if ($Row.caseId -cin $Batch.independentCases) {
+        $condition = switch ($Row.caseId) {
+            'PM-03' { 'Key1 첫 방문 획득과 재방문 획득 각각 실행' }
+            'AI-04' { 'Zone 2 재방문 조건으로 시작 · 지팡이, 총, Key2 지급' }
+            'AI-05' { '발판 탑승 후 이동과 점프 입력을 멈추고 동반 이동 확인' }
+            'AI-08' { '상자를 민 뒤 지정된 키 입력으로 추락 및 재시도' }
+        }
+        $lines += "독립 기능 테스트 · 구간별 ONNX 모델 · 1배속 · 조작 보조 사용 · $condition"
+    }
     foreach ($a in $Row.attempts) {
         if ($a.test -cnotmatch '^[A-Za-z0-9_-]+$' -or $a.runId -cne "$($Batch.batchId)/$($a.test)") { throw 'INVALID_BATCH' }
         $duration = $a.seconds.ToString('0.######',[Globalization.CultureInfo]::InvariantCulture)
         $line = "$($a.test) · $($a.status) · $duration s"
+        if ($a.source -eq 'FINAL_CHECK') {
+            $line = "best-9034.pt · E2E-01 동시 검증 · $($a.status)"
+            if ($Row.caseId -eq 'AI-04') { $line += ' · Zone3에서 직접 복귀 · 위치 지정 및 아이템 지급 없음' }
+            if ($Row.caseId -eq 'AI-06') { $line += ' · 사격 보조 없음' }
+            if ($Row.caseId -eq 'PM-03' -and $a.slot -cin 'First','Return') {
+                $line = "Key1 $($a.slot) · $($a.status) · 한 경로만 확인"
+            }
+        }
         if ($a.status -ne 'Pass') {
             if ($a.classification -cmatch '^[A-Z_]+$') { $line += " · $($a.classification)" }
             # Allow known, terse Unity failure signals only. Never copy free-form logs or stack traces.
@@ -70,7 +88,7 @@ function Get-QasePlan {
     $batch = Get-Content -LiteralPath $SummaryPath -Encoding UTF8 -Raw | ConvertFrom-Json
     $root = (Get-Item -LiteralPath $SummaryPath).Directory.FullName
     if ($batch.batchId -cnotmatch '^\d{8}-\d{6}-\d{3}-[a-f0-9]{6}$' -or
-        $batch.suite -cnotmatch '^[A-Za-z0-9_-]+$' -or $batch.verdict -notin 'PASS','FAIL' -or
+        $batch.suite -cnotmatch '^[A-Za-z0-9_-]+$' -or $batch.verdict -notin 'PASS','FAIL','INCOMPLETE' -or
         $batch.missingIds.Count -or !$batch.plannedIds.Count -or
         $batch.expectedAttempts -ne $batch.observedAttempts -or
         ($batch.plannedIds -contains 'E2E-01' -and $batch.journeyModel -cne 'best-9034.pt')) {
@@ -83,14 +101,51 @@ function Get-QasePlan {
     if (!$used.Count -or (Compare-Object $batch.plannedIds $used.caseId) -or
         (Compare-Object $batch.observedIds $used.caseId) -or
         @($used.attempts).Count -ne $batch.observedAttempts) { throw 'INVALID_BATCH' }
-    if ($batch.suite -eq 'All' -and ($used.Count -ne $rows.Count -or $batch.observedAttempts -ne ($rows.Count+3) -or
-        $map.'TC-BOX-001'.attempts.Count -ne 3 -or $map.'PM-03'.attempts.Count -ne 2)) { throw 'INVALID_BATCH' }
-    $states = @{ Pass='passed'; Fail='failed'; Blocked='blocked' }
+    $checks = @($used | Where-Object { $_.attempts[0].source -ceq 'FINAL_CHECK' })
+    # Older reports used twelve in-play checks, including just one Key1 route.
+    # The split run has eight checks and both Key1 routes in independent jobs.
+    $oldShared = $checks.Count -eq 12
+    $split = $checks.Count -eq 8 -or $batch.suite -eq 'Conditions'
+    $paths = if ($oldShared) { 1 } else { 2 }
+    if ($checks.Count -or $batch.journeyChecks) {
+        $expected = if ($oldShared) { Get-QALegacyJourneyCheckIds } else { Get-QAJourneyCheckIds }
+        if ($batch.suite -notin 'All','Journey' -or !$checks.Count -or !$batch.journeyChecks -or
+            (Compare-Object $expected $checks.caseId -CaseSensitive) -or
+            (Compare-Object $expected $batch.journeyChecks -CaseSensitive) -or
+            $map.'E2E-01'.attempts.Count -ne 1) { throw 'INVALID_BATCH' }
+    }
+    if ($batch.suite -eq 'Journey' -and ($used.Count -ne 1+$checks.Count -or !$map.'E2E-01'.attempts.Count)) {
+        throw 'INVALID_BATCH'
+    }
+    if ($split -and $batch.suite -in 'All','Conditions') {
+        $independent = @(Get-QAConditionIds)
+        if (!$batch.independentCases -or (Compare-Object $independent $batch.independentCases -CaseSensitive) -or
+            ($batch.suite -eq 'Conditions' -and (Compare-Object $independent $used.caseId -CaseSensitive)) -or
+            ($map.'PM-03'.attempts.test -join ',') -cne 'KeyFirst,KeyReturn' -or
+            ($map.'AI-04'.attempts.test -join ',') -cne 'Zone2b' -or
+            ($map.'AI-05'.attempts.test -join ',') -cne 'Zone4b' -or
+            ($map.'AI-08'.attempts.test -join ',') -cne 'Retry') { throw 'INVALID_BATCH' }
+    } elseif ($batch.independentCases) { throw 'INVALID_BATCH' }
+    if ($split) {
+        if (!$batch.caseStatuses -or (Compare-Object $batch.caseStatuses.PSObject.Properties.Name $used.caseId -CaseSensitive)) {
+            throw 'INVALID_BATCH'
+        }
+        foreach ($row in $used) {
+            if ($row.status -cne $batch.caseStatuses.($row.caseId)) { throw 'INVALID_BATCH' }
+        }
+    }
+    if ($batch.suite -eq 'All' -and ($used.Count -ne $rows.Count -or $batch.observedAttempts -ne ($rows.Count+1+$paths) -or
+        $map.'TC-BOX-001'.attempts.Count -ne 3 -or $map.'PM-03'.attempts.Count -ne $paths)) { throw 'INVALID_BATCH' }
+    $states = @{ Pass='passed'; Fail='failed'; Blocked='blocked'; Incomplete='skipped' }
     $defs = @(Get-QaseDefinitions)
+    $caseText = Get-QAJourneyCaseText
     if ((Compare-Object $rows.caseId $defs.id)) { throw 'INVALID_BATCH' }
     $cases = @(foreach ($def in $defs) {
         $row = $map[$def.id]
-        if ($row.status -eq 'Incomplete') { continue }
+        if ($row.status -eq 'Incomplete' -and (!$row.attempts.Count -or $row.attempts[0].source -ne 'FINAL_CHECK')) { continue }
+        if ($row.attempts[0].source -eq 'FINAL_CHECK' -and $caseText.ContainsKey($def.id)) {
+            foreach ($entry in $caseText[$def.id].GetEnumerator()) { $def.($entry.Key) = $entry.Value }
+        }
         if (!$states[$row.status]) { throw 'INVALID_BATCH' }
         $comment = Get-QaseComment $row $batch
         $files = @(if ($row.status -ceq 'Fail') {
@@ -111,6 +166,7 @@ function Get-QasePlan {
     })
     if (!$cases.Count) { throw 'INCOMPLETE' }
     if ($cases.Count -ne $used.Count -or ($batch.verdict -eq 'PASS' -and @($cases | Where-Object status -ne 'passed').Count) -or
+        ($batch.verdict -eq 'INCOMPLETE' -and ($cases.status -notcontains 'skipped' -or $cases.status -contains 'failed' -or $cases.status -contains 'blocked')) -or
         ($batch.verdict -eq 'FAIL' -and $cases.status -notcontains 'failed' -and $cases.status -notcontains 'blocked')) {
         throw 'INVALID_BATCH'
     }
@@ -118,6 +174,8 @@ function Get-QasePlan {
         batchId=$batch.batchId; title="Unity QA - $($batch.suite) - $($batch.batchId)"
         evidenceRoot=$root; synthetic=[bool]$batch.synthetic
         cases=$cases; attempts=$batch.observedAttempts
+        nunit=$batch.observedAttempts-$checks.Count
+        skipped=@($cases | Where-Object status -eq 'skipped').Count
         passed=@($cases | Where-Object status -eq 'passed').Count
         failed=@($cases | Where-Object status -eq 'failed').Count
         blocked=@($cases | Where-Object status -eq 'blocked').Count

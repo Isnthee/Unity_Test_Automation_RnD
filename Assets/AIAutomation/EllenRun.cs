@@ -87,6 +87,52 @@ namespace Gamekit2D
         static float capture;
         static KeyboardState pending;
         static bool repeatJump;
+        // Only the independent AI-05 test opts in. The policy still handles
+        // approach, combat and the exit. The ride uses an empty keyboard.
+        internal static MovingPlatform RideTarget;
+        internal static bool NeutralRide { get; private set; }
+        internal static bool RideStartedAtRest;
+        static bool waitForNewContact;
+        static int rideStarted;
+        internal static bool WaitOnPlatform(CharacterController2D controller)
+        {
+            if (!RideTarget || !SingleStage) return false;
+            if (!NeutralRide)
+            {
+                bool onLift = false;
+                if (controller.IsGrounded)
+                {
+                    foreach (var collider in controller.GroundColliders)
+                    {
+                        if (!collider || collider.GetComponentInParent<MovingPlatform>() != RideTarget) continue;
+                        onLift = true;
+                        break;
+                    }
+                }
+                if (!onLift) { waitForNewContact = false; return false; }
+                if (waitForNewContact) return false;
+                NeutralRide = true;
+                RideStartedAtRest = false;
+                rideStarted = Actions;
+                Debug.Log($"ELLEN_QA HANDOFF policy=EllenZone4b input=keyboard phase=neutral_ride action={Actions}");
+            }
+            // A finite observation window, never a wait for the assertion
+            // itself. The test can fail if the platform does not carry Ellen.
+            if (NeutralRide && Actions - rideStarted >= 32)
+            {
+                Debug.Log($"ELLEN_QA HANDOFF policy=EllenZone4b input=policy phase=after_ride action={Actions}");
+                NeutralRide = false;
+                // An edge touch can end before the character settles. Once
+                // the measurement starts, even a failed ride consumes it.
+                if (RideStartedAtRest) RideTarget = null;
+                else
+                {
+                    waitForNewContact = true;
+                    Debug.Log($"ELLEN_QA RIDE_UNSETTLED action={Actions}");
+                }
+            }
+            return NeutralRide;
+        }
         static EllenAgent agent;
         static DecisionRequester requester;
         static BehaviorParameters behavior;
@@ -132,6 +178,9 @@ namespace Gamekit2D
             capture = Time.captureDeltaTime;
             pending = default;
             repeatJump = false;
+            RideTarget = null;
+            NeutralRide = false;
+            RideStartedAtRest = waitForNewContact = false;
             // A launcher or another editor tab can have focus while the Game view is running.
             var settings = InputSystem.settings;
             previousBackground = settings.backgroundBehavior;
@@ -312,6 +361,9 @@ namespace Gamekit2D
         {
             if (!Active) return;
             Active = false;
+            RideTarget = null;
+            NeutralRide = false;
+            RideStartedAtRest = waitForNewContact = false;
             StagePlayer = null;
             SceneManager.sceneLoaded -= Attach;
             EditorApplication.playModeStateChanged -= OnPlayState;

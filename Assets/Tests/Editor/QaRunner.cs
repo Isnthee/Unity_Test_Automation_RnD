@@ -26,6 +26,7 @@ namespace EllenQA.EditorTools
         }
 
         [Serializable] internal class Plan { public Job[] jobs; public int count, attempts; }
+        [Serializable] sealed class Totals { public int pass,fail,blocked,incomplete; }
         [Serializable] internal class State
         {
             public string repo, python, batch, suite, guid, message;
@@ -182,8 +183,11 @@ namespace EllenQA.EditorTools
                 Set("plan");
                 var p=PlanArgs("Plan");
                 if (!string.IsNullOrEmpty(stage)) p.AddRange(new[]{"-Stage",stage});
-                if (!assists) p.Add("-NoAssist");
-                if (suite!="Journey") p.AddRange(new[]{"-Speed",speed});
+                if (suite!="Journey" && suite!="All" && suite!="Conditions")
+                {
+                    if (!assists) p.Add("-NoAssist");
+                    p.AddRange(new[]{"-Speed",speed});
+                }
                 if (suite=="All" || suite=="Music") p.Add("-MonitorMusic");
                 Tool(repo,"Editor-QA.ps1",p.ToArray());
                 Debug.Log("EDITOR_QA PLAN " + S.Folder);
@@ -259,7 +263,9 @@ namespace EllenQA.EditorTools
             else if (S.phase=="collect")
             {
                 Latest=S.Folder;
-                Finish(S.failed>0?2:0,"테스트 완료    Pass "+S.passed+"회    Fail "+S.failed+"회");
+                var totals=JsonUtility.FromJson<Totals>(File.ReadAllText(Path.Combine(S.Folder,"editor-results.json")));
+                Finish(totals.fail+totals.blocked>0?2:0,
+                    $"TC 결과    Pass {totals.pass}    Fail {totals.fail}    Blocked {totals.blocked}    Incomplete {totals.incomplete}");
             }
         }
 

@@ -37,6 +37,7 @@ function Assert-LauncherCheck([bool] $ok, [string] $name) {
 $all = [UnityQA.Preset]::Groups[1][0]
 $final = [UnityQA.Preset]::Groups[0][0]
 $legacy = [UnityQA.Preset]::Groups[0][1]
+$conditions = [UnityQA.Preset]::Groups[2][0]
 $ids = [UnityQA.Report]::AllCaseIds("$repo/Config/CaseCatalog.json")
 Assert-LauncherCheck ($ids.Count -eq 57 -and !($ids -like 'DG-*')) '57 regular cases only'
 $oldIds = @($ids | Where-Object { $_ -notin 'PM-15','PM-16','PM-17','AI-08' })
@@ -82,6 +83,90 @@ foreach ($choice in $all,$final) {
 Assert-LauncherCheck ($legacy.JourneyProgress('Zone 4',13,$true,2) -match '복귀 대기 중.*재개 2회') 'legacy live counters'
 Assert-LauncherCheck ($legacy.JourneyExportOption.Trim() -eq '-JourneyModel Legacy') 'legacy Excel scope'
 
+foreach ($choice in $all,$final,$conditions) {
+    Assert-LauncherCheck (!$choice.Model -and !$choice.Audio -and
+        $choice.Options($true,$true,$true,4,$true) -ceq ("-Suite " + $choice.Suite + " -ShowGame")) 'shared run ignores ONNX toggles'
+}
+Assert-LauncherCheck ($legacy.Options($false,$true,$true,3,$true) -match 'LegacyJourney.*RouteAssist.*-Speed 4') 'legacy options preserved'
+$stage = [UnityQA.Preset]::Groups[5][1]
+Assert-LauncherCheck ($stage.Options($false,$true,$true,2,$true) -match 'Assisted.*-Speed 2 -MonitorMusic') 'standalone options preserved'
+# Historical reports with twelve shared function checks remain readable.
+$states = @{'E2E-01'='Pass'; 'PM-01'='Pass'; 'PM-02'='Pass'; 'PM-03'='Incomplete'; 'PM-06'='Pass'}
+foreach ($n in 1..8) { $states["AI-0$n"] = 'Pass' }
+$states['AI-08']='Incomplete'
+$journey = @{report='Journey/run.json';passed=1;failed=0;caseStatuses=$states;recoveries=1;resumed=1;keyPath='Return'}
+$batchData = @{
+    suite='Journey';journeyModel='best-9034.pt';verdict='INCOMPLETE'
+    plannedIds=@($states.Keys);runs=@($journey)
+}
+function Read-SharedSample {
+    $serializer.Deserialize(($batchData | ConvertTo-Json -Depth 6 -Compress),[UnityQA.Report])
+}
+$shared = Read-SharedSample
+Assert-LauncherCheck ($shared.CanExport -and $shared.Matches($final,$null)) 'incomplete is finished and exportable'
+Assert-LauncherCheck ($shared.Describe($repo) -match 'TC 13건.*Pass 11.*Fail 0.*Incomplete 2') 'journey not double counted'
+Assert-LauncherCheck ($shared.JourneyDetails() -match '재방문' -and $shared.JourneyDetails() -match 'AI-08   Incomplete') 'individual results and PM-03 path'
+$states['AI-05']='Fail'
+$batchData.verdict='FAIL'
+$shared = Read-SharedSample
+Assert-LauncherCheck ($shared.Describe($repo) -match 'TC 13건.*Pass 10.*Fail 1.*Incomplete 2' -and
+    $shared.Describe($repo).Contains('메인 시나리오 Pass') -and $shared.Describe($repo).Contains('AI-05 Fail')) 'failed check on successful E2E'
+$batchData.suite='All'
+$batchData.plannedIds=$ids
+$batchData.runs+=@(
+    @{report='EditMode/run.json'; passed=26; failed=0}
+    @{report='Door/run.json'; passed=4; failed=0}
+    @{report='Gameplay/run.json'; passed=8; failed=0}
+    @{report='Force/run.json'; passed=1; failed=0}
+    @{report='Death/run.json'; passed=1; failed=0}
+    @{report='Zone4Input/run.json'; passed=3; failed=0}
+    @{report='Box1/run.json'; passed=0; failed=1}
+    @{report='Box2/run.json'; passed=1; failed=0}
+    @{report='Box3/run.json'; passed=0; failed=1}
+)
+$shared = Read-SharedSample
+Assert-LauncherCheck ($shared.Matches($all,$ids) -and $shared.Describe($repo) -match 'TC 57건.*Pass 53.*Fail 2.*Incomplete 2') 'all collapses three box attempts and excludes raw E2E'
+$states['AI-05']='Blocked'
+$shared = Read-SharedSample
+Assert-LauncherCheck ($shared.Describe($repo) -match 'Pass 53.*Fail 1.*Blocked 1.*Incomplete 2') 'separate Blocked from Incomplete'
+
+# The new split keeps 8 observations with E2E and independently executes 4 TCs.
+Assert-LauncherCheck ($conditions.Suite -ceq 'Conditions' -and $conditions.Count -eq '4건' -and $final.Count -eq '9건') 'split menu labels'
+[xml]$layout = Get-Content "$repo/Tools/Launcher/Launcher.xaml" -Raw -Encoding UTF8
+$menu = $layout.SelectNodes("//*[local-name()='ListBox' and @*[local-name()='Name']='Suites']/*[local-name()='ListBoxItem']")
+Assert-LauncherCheck ($menu.Count -eq [UnityQA.Preset]::Groups.Length -and $menu[2].InnerText -eq $conditions.Title) 'sidebar matches presets'
+$linked = @{'E2E-01'='Pass';'PM-01'='Pass';'PM-02'='Pass';'PM-06'='Pass';'AI-01'='Pass';'AI-02'='Pass';'AI-03'='Pass';'AI-06'='Pass';'AI-07'='Fail'}
+$journey.caseStatuses=$linked
+$jobs = @('Zone4b','Zone2b','Retry','KeyFirst','KeyReturn') | ForEach-Object {
+    @{report="$_/run.json";passed=[int]($_ -ne 'KeyReturn');failed=[int]($_ -eq 'KeyReturn')}
+}
+$independent = @{'AI-04'='Pass';'AI-05'='Pass';'AI-08'='Pass';'PM-03'='Fail'}
+$combined = @{}
+foreach ($id in $ids) { $combined[$id]='Pass' }
+$combined['TC-BOX-001']='Fail'
+$combined['PM-03']='Fail'
+$combined['AI-07']='Fail'
+$batchData.runs += $jobs
+$batchData.caseStatuses=$combined
+$split = Read-SharedSample
+Assert-LauncherCheck ($split.Matches($all,$ids) -and $split.Describe($repo) -match 'TC 57건.*Pass 54.*Fail 3' -and
+    $split.Describe($repo) -match 'PM-03 Fail.*TC-BOX-001 Fail') 'All counts both key paths and 3 box attempts once per TC'
+Assert-LauncherCheck ($split.JourneyDetails() -match '독립 기능 테스트' -and $split.JourneyDetails() -match 'AI-07   Fail' -and
+    $split.JourneyDetails() -match 'PM-03   Fail') 'All shows both groups'
+$split.caseStatuses['AI-07']='Pass'
+Assert-LauncherCheck (!$split.Matches($all,$ids)) 'changed shared result rejected'
+$batchData=@{suite='Conditions';verdict='FAIL';plannedIds=@($independent.Keys);caseStatuses=$independent;runs=$jobs}
+$split=Read-SharedSample
+Assert-LauncherCheck ($split.Matches($conditions,$null) -and !$split.Matches($final,$null) -and
+    $split.Describe($repo) -match 'TC 4건.*Pass 3.*Fail 1' -and $split.Describe($repo).Contains('5회 실행') -and
+    !$split.JourneyDetails().Contains('E2E-01')) 'independent 5 runs map to 4 TCs'
+$split.plannedIds[0]='AI-07'
+Assert-LauncherCheck (!$split.Matches($conditions,$null)) 'unrelated check cannot replace independent condition'
+$batchData=@{suite='Journey';verdict='FAIL';plannedIds=@($linked.Keys);caseStatuses=$linked;runs=@($journey);journeyModel='best-9034.pt'}
+$split=Read-SharedSample
+Assert-LauncherCheck ($split.Matches($final,$null) -and $split.Describe($repo) -match 'TC 9건.*Pass 8.*Fail 1' -and
+    $split.Describe($repo).Contains('메인 시나리오 Pass') -and !$split.JourneyDetails().Contains('AI-05')) '9 linked TCs exclude independent conditions'
+
 # A history item can have several attempts for a single TC, or a log without any image.
 $batch = Join-Path ([IO.Path]::GetTempPath()) ('QA-Launcher-' + [Guid]::NewGuid().ToString('N'))
 $files = @('EM-06.Key1/EditMode/error.log','TC-BOX-001/Box1/failure.png','TC-BOX-001/Box1/error.log',
@@ -116,6 +201,9 @@ $match = $receipt.Invoke($null,@("$verified attachments=9" + [Environment]::NewL
 Assert-LauncherCheck ($match.Success -and $match.Groups[6].Value -ceq 'UGQA' -and $match.Groups[7].Value -ceq '9') 'Qase attachment count'
 $match = $receipt.Invoke($null,@("$verified attachments=0"))
 Assert-LauncherCheck ($match.Success -and $match.Groups[7].Value -ceq '0') 'Qase no attachments'
+$match = $receipt.Invoke($null,@('QASE_VERIFIED run_id=12 total=13 passed=11 failed=0 blocked=0 project=UGQA attachments=0 skipped=2'))
+Assert-LauncherCheck ($match.Success -and $match.Groups[6].Value -ceq 'UGQA' -and $match.Groups[7].Value -ceq '0' -and
+    $match.Groups[8].Value -ceq '2') 'Qase skipped shared checks'
 $match = $receipt.Invoke($null,@($verified))
 Assert-LauncherCheck ($match.Success -and !$match.Groups[7].Success) 'Qase old receipt without attachment count'
 Assert-LauncherCheck (!$receipt.Invoke($null,@("$verified attachments=-1")).Success) 'Qase invalid attachment count'

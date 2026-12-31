@@ -77,16 +77,36 @@ namespace Gamekit2D
             }
 
             // Walk into the real checkpoint, then away so staying at the hit position cannot pass.
-            for (int i = 0; i < 18 && (Checkpoint)last.GetValue(p) != check; ++i) { Send(1, false, "Approach"); yield return tick; }
-            for (int i = 0; i < 14; ++i) { Send(-1, false, "Return"); yield return tick; }
-            for (int i = 0; i < 20; ++i) { Send(0, false, "Release"); yield return tick; }
             var point = (Vector2)check.transform.position;
+            // A slow frame can contain several physics ticks before Update
+            // delivers the requested key. Read back the actual approach and
+            // walk away before applying damage. Never move the checkpoint.
+            for (int i = 0; i < 50 && (Checkpoint)last.GetValue(p) != check; ++i)
+            {
+                Send(1, false, "Approach");
+                yield return tick;
+            }
+            bool leftRead = false;
+            for (int i = 0; i < 50; ++i)
+            {
+                Send(-1, false, "Return");
+                yield return tick;
+                leftRead |= input.Horizontal.Value < -.5f;
+                if (leftRead && body.position.x <= point.x - .9f) break;
+            }
+            for (int i = 0; i < 50; ++i)
+            {
+                Send(0, false, "Release");
+                yield return tick;
+                if (i >= 19 && Mathf.Abs(input.Horizontal.Value) < .01f && cc.IsGrounded) break;
+            }
             bool lethal = mode == "Death";
             int before = hp.CurrentHealth;
             var expected = lethal ? start : point;
             var hit = body.position;
             Debug.Log($"ELLEN_QA CHECKPOINT start={start} checkpoint={point} registered={(Checkpoint)last.GetValue(p)==check} hit={hit} hp={before} control={input.HaveControl}");
-            if ((Checkpoint)last.GetValue(p) != check || Vector2.Distance(point, hit) < .7f ||
+            if (!leftRead || Mathf.Abs(input.Horizontal.Value) >= .01f || (Checkpoint)last.GetValue(p) != check ||
+                Vector2.Distance(point, hit) < .7f ||
                 before != hp.startingHealth || !input.HaveControl || !cc.IsGrounded || Application.isBatchMode)
                 throw new InvalidOperationException("SETUP checkpoint approach or Play environment");
 

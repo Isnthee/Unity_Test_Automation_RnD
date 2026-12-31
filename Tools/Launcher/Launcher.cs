@@ -148,9 +148,12 @@ namespace UnityQA
         {
             selected = (Preset)subset.SelectedItem;
             Label("Count").Text = selected.Count;
-            Label("Description").Text = selected.Description;
+            Label("Description").Text = (selected.Model && !selected.LegacyJourney ? "구간별 ONNX  ·  " : "") + selected.Description;
             show.IsEnabled = selected.Play; show.IsChecked = selected.Play && wantShow;
-            assist.IsEnabled = selected.Model; assist.IsChecked = selected.Model && wantAssist;
+            bool fixedConditions = selected.Suite=="Conditions" || selected.Suite=="All";
+            assist.Content = fixedConditions ? "독립 기능 조작 보조 (고정)" : "조작 보조";
+            assist.IsEnabled = selected.Model;
+            assist.IsChecked = fixedConditions || (selected.Model && wantAssist);
             UpdateRouteOption();
             UI<Grid>("SpeedRow").Visibility = selected.Model ? Visibility.Visible : Visibility.Collapsed;
             music.Visibility = selected.Audio ? Visibility.Visible : Visibility.Collapsed;
@@ -217,7 +220,8 @@ namespace UnityQA
             var status=Label("Status");
             status.Text = state;
             status.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
-                state=="FAIL" || state=="ERROR" ? "#AF3C2C" : "#08735F"));
+                state=="FAIL" || state=="ERROR" ? "#AF3C2C" : state=="INCOMPLETE" ? "#885910" : "#08735F"));
+            Label("Detail").MaxHeight=45;
             Label("Detail").Text = detail; Label("Detail").ToolTip = detail;
         }
         string[] CurrentAllIds()
@@ -255,16 +259,27 @@ namespace UnityQA
         {
             var time=File.GetLastWriteTime(Path.Combine(dir,"summary.json"));
             string label = history ? "최근 실행" : "실행 완료";
+            bool shared = report.SharedJourney != null;
             Label("Stamp").Text=label+"   ·   "+time.ToString("yyyy.MM.dd  HH:mm")
-                + (String.IsNullOrEmpty(report.playbackSpeed) ? "" :
+                + (shared ? (report.caseStatuses==null ? "   ·   이전 연동 13건" : "   ·   best-9034.pt  1배속") :
+                    report.suite=="Conditions" ? "   ·   구간별 모델과 지정 입력" :
+                    report.suite=="Journey" && !selected.LegacyJourney ? "   ·   기존 메인 단독 실행" :
+                    String.IsNullOrEmpty(report.playbackSpeed) ? "" :
                     report.suite=="All" ? "   ·   구간별 " + Preset.SpeedLabel(report.playbackSpeed) + " / 메인 1배" :
                     "   ·   자동 플레이 " + Preset.SpeedLabel(report.playbackSpeed));
             // History already lists the failure count or the reason for a failed journey.
-            string status = history && report.verdict=="FAIL" ? "" : report.verdict;
+            string status = history && (report.verdict=="FAIL" || report.verdict=="INCOMPLETE") ? "" : report.verdict;
             SetStatus(status, report.Describe(dir) + (report.routeAssist ? "  ·  이동 보조 켬" : ""));
+            if ((shared || report.suite=="Conditions") && report.CanExport)
+            {
+                var detail = Label("Detail");
+                detail.MaxHeight = 66;
+                detail.ToolTip = detail.Text + "\n\n" + report.JourneyDetails();
+                ToolTipService.SetShowDuration(detail,30000);
+            }
             folder.IsEnabled = true;
             Btn("Failures").Visibility = Report.FailureFolders(dir).Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            export.IsEnabled = report.verdict=="PASS" || report.verdict=="FAIL";
+            export.IsEnabled = report.CanExport;
             UpdateQaseButton();
         }
         void OpenFailure(string path)
@@ -336,7 +351,7 @@ namespace UnityQA
             if (player.Success && dir != null)
             {
                 editorLog = Path.Combine(dir, "Journey", "Frozen", player.Groups[1].Value, "player.log");
-                SetStatus("실행 중", "best-9034.pt   ·   1배속   ·   배경음악 켬");
+                SetStatus("실행 중", "메인 시나리오 연동 테스트 9건   ·   1배속   ·   배경음악 켬");
                 return;
             }
             var m=Regex.Match(line,@" RUNNING\s+.*[\\/](\d{8}-\d{6}-\d{3}-[a-f0-9]{6})[\\/]summary\.json\s*$");
@@ -431,7 +446,7 @@ namespace UnityQA
                 var report=dir==null ? null : Report.Read<Report>(Path.Combine(dir,"summary.json"));
                 if (report!=null && report.Finished && report.suite==selected.Suite)
                 {
-                    if ((selected.Suite=="All" || selected.Suite=="Journey") && !report.Matches(selected,CurrentAllIds()))
+                    if ((selected.Suite=="All" || selected.Suite=="Journey" || selected.Suite=="Conditions") && !report.Matches(selected,CurrentAllIds()))
                         throw new InvalidDataException("선택한 테스트와 실행 기록의 모델 또는 TC 목록이 다릅니다.");
                     Present(report, history:false);
                 }

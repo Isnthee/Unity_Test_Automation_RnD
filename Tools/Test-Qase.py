@@ -1,7 +1,7 @@
 """Offline integration test for the Windows Qase sender.
 
 Run with Python 3 on Windows. By default, generate a temporary 57-case sample.
-Pass --summary path/to/summary.json for a completed All, Journey or three-round Box run.
+Pass --summary path/to/summary.json for a completed All, Journey, Conditions or three-round Box run.
 Only a loopback listener and a dummy token are used. No Unity or Qase account.
 """
 import argparse
@@ -27,6 +27,9 @@ import xml.etree.ElementTree as ET
 REPO = Path(__file__).resolve().parents[1]
 POWERSHELL = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 TOKEN = "fake-qase-test"
+LINKED = {"PM-01", "PM-02", "PM-06", "AI-01", "AI-02", "AI-03", "AI-06", "AI-07"}
+CONDITIONS = {"PM-03": {"KeyFirst", "KeyReturn"}, "AI-04": {"Zone2b"},
+              "AI-05": {"Zone4b"}, "AI-08": {"Retry"}}
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -66,38 +69,82 @@ def check_public(text):
 def expected_from_xml(summary):
     """Independently derive the TC IDs, outcomes and summed individual clocks."""
     batch = json.loads(summary.read_text(encoding="utf-8-sig"))
-    check(batch["suite"] in ("All", "Journey", "Box") and batch["verdict"] in ("PASS", "FAIL")
-          and (batch["suite"] == "Box" or batch.get("journeyModel") == "best-9034.pt"),
-          "Use a completed three-round Box, final-model All or Journey")
+    suite = batch["suite"]
+    check(suite in ("All", "Journey", "Conditions", "Box") and batch["verdict"] in ("PASS", "FAIL", "INCOMPLETE")
+          and (suite in ("Box", "Conditions") or batch.get("journeyModel") == "best-9034.pt"),
+          "Use a completed three-round Box, Conditions, final-model All or Journey")
     catalog = json.loads((REPO / "Config/CaseCatalog.json").read_text(encoding="utf-8-sig"))
     by_fixture = {v: k for k, v in catalog.items() if not k.startswith("DG-")}
-    ids = {"All": set(by_fixture.values()), "Journey": {"E2E-01"}, "Box": {"TC-BOX-001"}}[batch["suite"]]
+    ids = {"All": set(by_fixture.values()), "Journey": {"E2E-01"}, "Conditions": set(CONDITIONS),
+           "Box": {"TC-BOX-001"}}[suite]
+    checks = set(batch.get("journeyChecks", []))
+    independent = set(batch.get("independentCases", []))
+    if checks:
+        check(suite in ("All", "Journey") and checks in (LINKED, LINKED.union(CONDITIONS)),
+              "Unexpected shared checks")
+        ids.update(checks)
+    split = checks == LINKED or suite == "Conditions"
+    check(independent == (set(CONDITIONS) if split and suite != "Journey" else set()),
+          "Unexpected independent tests")
+    independent_jobs = {tc: set() for tc in independent}
     evidence = {}
     attempts = Counter()
     status, seconds = {}, Counter()
+    def files(tc, job):
+        folder = summary.parent / "Failures" / tc / job
+        for filename in ("failure.png", "before.png", "error.log"):
+            source = folder / filename
+            if source.is_file():
+                label = f"{tc}_{job}_{source.stem}" + (".png" if source.suffix == ".png" else ".txt")
+                digest = sha256(source.read_bytes()).digest() if source.suffix == ".png" else None
+                evidence[label] = (tc, job, digest)
+
     for run in batch["runs"]:
         check(re.fullmatch(r"[\w-]+/run\.json", run["report"]), "Unexpected report path")
         xml = (summary.parent / run["report"]).with_name("Results.xml")
         for node in ET.parse(xml).iter("test-case"):
             tc = by_fixture[node.attrib["fullname"]]
+            if tc in independent:
+                independent_jobs[tc].add(xml.parent.name)
             attempts[tc] += 1
             seconds[tc] += Decimal(node.attrib["duration"])
             outcome = {"Passed": "passed", "Failed": "failed"}[node.attrib["result"]]
             if outcome == "failed":
-                job = xml.parent.name
-                folder = summary.parent / "Failures" / tc / job
-                for filename in ("failure.png", "before.png", "error.log"):
-                    source = folder / filename
-                    if source.is_file():
-                        # Screenshots retain their bytes. A text export must omit local paths.
-                        label = f"{tc}_{job}_{source.stem}" + (".png" if source.suffix == ".png" else ".txt")
-                        digest = sha256(source.read_bytes()).digest() if source.suffix == ".png" else None
-                        evidence[label] = (tc, job, digest)
+                files(tc, xml.parent.name)
             if status.get(tc) != "failed":
                 status[tc] = outcome
-    check(dict(attempts) == {tc: {"TC-BOX-001": 3, "PM-03": 2}.get(tc, 1) for tc in ids},
+        if xml.parent.name == "Journey" and checks:
+            for line in xml.with_name("Editor.log").read_text(encoding="utf-8-sig").splitlines():
+                if not line.startswith("FINAL_CHECK "):
+                    continue
+                data = json.loads(line[len("FINAL_CHECK "):])
+                tc = data["caseId"]
+                check(tc in checks, "Unknown check in journey")
+                attempts[tc] += 1
+                seen = set(data["facts"])
+                missing = set(data["required"]) - seen
+                triggered = any(a in seen and b in missing for a, b in
+                                [("pressed","liftMoved"), ("onPad","pressed"), ("switchEvent","opened")])
+                if data["error"]:
+                    outcome = "failed" if data["error"].startswith("INVENTORY_LOST ") else "blocked"
+                elif not triggered and (missing.intersection(data["optional"]) or (tc=="PM-03" and not data["keyPath"])):
+                    outcome = "skipped"
+                elif missing:
+                    outcome = "failed"
+                else:
+                    outcome = "skipped" if tc=="PM-03" else "passed"
+                status[tc] = outcome
+                if outcome == "failed":
+                    files(tc, "Journey")
+    check(dict(attempts) == {tc: {"TC-BOX-001": 3, "PM-03": 1 if "PM-03" in checks else 2}.get(tc, 1) for tc in ids},
           "Unexpected TC IDs or number of attempts in XML")
-    times = {tc: int((seconds[tc] * 1000).to_integral_value(rounding=ROUND_HALF_UP)) for tc in ids}
+    if independent:
+        check(independent_jobs == CONDITIONS, "Independent jobs did not cover both paths and three fixtures")
+    if split:
+        states = {"Pass": "passed", "Fail": "failed", "Blocked": "blocked", "Incomplete": "skipped"}
+        check({tc: states[s] for tc, s in batch["caseStatuses"].items()} == status,
+              "Unexpected per-case totals in summary")
+    times = {tc: int((Decimal(seconds[tc]) * 1000).to_integral_value(rounding=ROUND_HALF_UP)) for tc in ids}
     return batch["batchId"], status, times, evidence
 
 
@@ -111,7 +158,8 @@ def page(items, query):
 
 class FakeQase:
     """A dedicated empty project; the same store survives separate sender invocations."""
-    def __init__(self, batch, outcomes, times, evidence):
+    def __init__(self, batch, outcomes, times, evidence, shared):
+        self.shared = shared
         self.batch, self.expected, self.times = batch, outcomes, times
         self.evidence, self.uploaded = evidence, {}
         self.suites, self.cases, self.runs, self.results = [], [], [], []
@@ -208,6 +256,11 @@ class FakeQase:
                       and item["steps_type"] == "classic", "Qase bulk expects numeric isManual=0")
                 check(item["preconditions"] and isinstance(item["steps"], list) and item["steps"][0]["action"]
                       and item["steps"][0]["expected_result"], "Missing test conditions or steps")
+                if "AI-04" in self.shared and item["title"].startswith("[AI-04]"):
+                    check("복귀" in item["preconditions"] and "지급" not in item["preconditions"],
+                          "Unexpected item injection in AI-04")
+                if "AI-06" in self.shared and item["title"].startswith("[AI-06]"):
+                    check("사격 보조" not in item["steps"][0]["action"], "Unexpected aim assist in AI-06")
                 ids.append(500 + len(self.cases))
                 self.cases.append(dict(item, id=ids[-1]))
             return {"ids": ids}
@@ -234,6 +287,13 @@ class FakeQase:
                 check(item.get("defect") is False, f"{tc} must not create defects automatically")
                 labels = {"PM-03": ("KeyFirst", "KeyReturn"), "TC-BOX-001": ("Box1", "Box2", "Box3"),
                           "E2E-01": ("best-9034.pt", "1배속")}
+                if tc in self.shared:
+                    labels["PM-03"] = ("Key1",) if "Key1 " in comment else ("E2E-01",)
+                    labels["AI-04"] = ("아이템 지급 없음",)
+                    labels["AI-06"] = ("사격 보조 없음",)
+                elif tc in CONDITIONS and (self.shared == LINKED or set(self.expected) == set(CONDITIONS)):
+                    check("독립 기능 테스트" in comment and "ONNX" in comment and "E2E-01" not in comment
+                          and all(job in comment for job in CONDITIONS[tc]), f"{tc} independent evidence")
                 check(all(label in comment for label in labels.get(tc, ())), f"{tc} missing evidence")
                 hashes = item.get("attachments", [])
                 files = [file for name, file in self.uploaded.items() if self.evidence[name][0] == tc]
@@ -322,7 +382,7 @@ def invoke(server, summary, state, expected_errors=()):
     result = json.loads(proc.stdout)
     check(result["project"] == "UGQA" and result["run_id"] == 71, "Wrong run receipt")
     check(result["total"] == len(server.store.expected)
-          and all(result[key] == counts[key] for key in ("passed", "failed", "blocked")), "Wrong totals")
+          and all(result[key] == counts[key] for key in ("passed", "failed", "blocked", "skipped")), "Wrong totals")
     check(result.get("attachments", 0) == len(server.store.evidence), "Wrong verified attachment count")
 
 
@@ -387,10 +447,11 @@ def test(summary, state):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            server.store = store = FakeQase(*expected)
+            shared = set(json.loads(summary.read_text(encoding="utf-8-sig")).get("journeyChecks", []))
+            server.store = store = FakeQase(*expected, shared=shared)
             invoke(server, summary, state / "valid")
             total = len(store.expected)
-            check(len(store.suites) == (5 if total == 57 else 1), "Wrong suite count")
+            check(len(store.suites) == {57: 5, 13: 2, 9: 2}.get(total, 1), "Wrong suite count")
             check(sorted(c["title"].split("]")[0][1:] for c in store.cases) == sorted(store.expected),
                   "Wrong or duplicate TC IDs")
             check(sorted(r["case_id"] for r in store.results) == [c["id"] for c in store.cases],
@@ -429,7 +490,7 @@ def test(summary, state):
             invoke(server, summary, directory)
             check(store.posts[writes:] == ["run/UGQA/71/complete"], "Duplicated lost-ack POST")
             print("OK recovery compares case IDs before completion, no duplicate POST")
-            server.store = FakeQase(*expected)
+            server.store = FakeQase(*expected, shared=shared)
             server.store.fault = "slow-queue"
             invoke(server, summary, state / "slow")
             check(server.store.posts.count("result/UGQA/71/bulk") == 1
@@ -437,7 +498,7 @@ def test(summary, state):
             print("OK slow bulk processing, polled until completion without resubmission")
             for fault, errors in [(401, ("AUTH",)), (429, ("RATE_LIMIT",)), ("wrong-status", ("VERIFY",)),
                                   ("wrong-run", ("VERIFY",)), ("wrong-time", ("VERIFY",))]:
-                server.store = FakeQase(*expected)
+                server.store = FakeQase(*expected, shared=shared)
                 server.store.fault = fault
                 invoke(server, summary, state / str(fault), errors)
                 print(f"OK rejected {fault}")

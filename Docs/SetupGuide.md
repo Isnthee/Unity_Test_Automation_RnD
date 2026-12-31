@@ -14,8 +14,8 @@
 [TC 명세서 57건](TestCases.xlsx) · [테스트 범위와 통과 기준](TestStrategy.md) · [TC별 테스트 코드](../Config/CaseCatalog.json)
 
 - **[기능 테스트 18건](TestStrategy.md#기능-테스트)** · 열쇠 보유 조건, 피격과 부활, [키 입력 재생](../Assets/AIAutomation/GameplayReplay.cs) 후 게임 반응 등 확인
-- **[주요 기능 자동 플레이 12건](TestStrategy.md#주요-기능-자동-플레이-테스트)** · [구간별 모델](../ReinforcementLearning/README.md)로 플레이하며 아이템 획득과 유지, 씬 전환, 지형 통과 등 확인
-- **메인 시나리오** · [단일 모델로 16구간을 연속 플레이](../Assets/Tests/PlayMode/FinalJourneyTests.cs)하며 씬 전환, 소지품 유지, 복귀와 조작 재개 확인
+- **[메인 시나리오 연동 테스트 9건](TestStrategy.md#주요-기능-자동-플레이-테스트)** · [최종 모델로 16구간을 연속 플레이](../Assets/Tests/PlayMode/FinalJourneyTests.cs)하며 메인 시나리오 1건과 진행 중 기능 8건 확인
+- **[독립 기능 테스트 4건](#독립-기능-테스트)** · 구간별 모델과 지정 입력으로 열쇠 획득 시점, 발판 탑승, 추락 후 재시도 조건 재현
 - **결함 재현 및 검출** · [상자 조작 불능 재현](#상자-조작-불능-재현) · [Key1 소실 검출](#key1-소실-검출)
 
 ## PowerShell 준비
@@ -79,8 +79,10 @@ $comparison = Join-Path (Split-Path -Parent $report) "TestCases_Legacy_$(Get-Dat
 
 **TC별 집계 기준**
 
-- 모델 선택 후 같은 TC와 실행 조건별로 시작 시간이 가장 늦은 기록 사용
-- PM-03은 첫 방문과 재방문 두 경로 모두 통과해야 Pass. 상자 밀기는 3회 모두 통과해야 Pass
+- 같은 TC와 실행 조건별로 최신 결과 사용. 연동 기능 8건은 해당 조건을 실제로 확인한 회차 우선. 이전 방식의 메인 시나리오 기록으로 독립 기능 4건을 대신 집계하지 않음
+- `Journey`와 `Conditions`를 따로 실행한 경우 두 실행의 `summary.json`을 위 `$reports`에 지정하면 13건 집계 가능
+- PM-03은 `Conditions` 또는 `All`에서 첫 방문과 재방문 경로를 각각 실행해 두 경로 모두 통과해야 Pass. 한쪽만 단독 실행해 통과한 경우 Incomplete
+- 상자 밀기는 3회 모두 통과해야 Pass
 - 누락된 조건은 Incomplete로 표시하되 이미 확인한 Fail과 Blocked 우선 표시
 - 진단 항목은 집계에서 제외. Key1을 의도적으로 제거한 실험이 포함된 보고서는 집계 불가
 
@@ -98,7 +100,7 @@ $sample = Join-Path ([IO.Path]::GetTempPath()) ('QA-Sample-' + [guid]::NewGuid()
 
 | 샘플 폴더 | 구성 |
 |---|---|
-| `All` | 전체 57건, 열쇠 획득 경로 2회와 상자 조작 3회를 포함한 60회 분량 |
+| `All` | 이전 방식의 전체 57건 샘플. 열쇠 획득 경로 2회와 상자 조작 3회를 포함한 60회 분량 |
 | `Final` | 최종 모델 E2E-01 통과 조건 |
 | `Legacy` | 이전 ONNX 모델 E2E-01 실패 조건. `-JourneyModel Legacy`로 집계 |
 
@@ -106,11 +108,11 @@ $sample = Join-Path ([IO.Path]::GetTempPath()) ('QA-Sample-' + [guid]::NewGuid()
 
 [PowerShell 준비](#powershell-준비) 후 Unity 프로젝트 없이 실행 가능. 도구 자체 검사 항목은 게임과 테스트 환경의 TC 57건에서 제외
 
-**수집기 자체 검사** · 테스트용 데이터 35건으로 정상 완료와 오류 감지 여부 확인
+**수집기 자체 검사** · 테스트용 데이터로 정상 완료와 오류 감지 여부 확인
 
 - 정상 완료 시 `PASS`, 시간 초과 시 `FAIL`
 - 모델 해시 불일치, 입력 파일 누락·길이 오류, 음악 기록 누락·무음 시 각각 `ERROR`
-- 모든 결과가 예상과 일치하면 `OK` 35줄 출력
+- 연동 기능 8건의 조건 미발생, 동작 실패, 기록 누락 및 대상 외 TC 섞임 검사. 이전 방식의 연동 기록 12건도 호환 여부 확인. 예상과 일치한 항목마다 `OK` 출력
 
 ```powershell
 .\Tools\Test-Collector.ps1
@@ -119,7 +121,7 @@ $sample = Join-Path ([IO.Path]::GetTempPath()) ('QA-Sample-' + [guid]::NewGuid()
 **메인 시나리오 집계 검사** · 별도 샘플을 자동 생성해 두 모델의 엑셀 결과, 플레이 시간과 테스트 시간, 입력 파일 변경 시 처리 확인. 위 샘플 생성 절차 없이 실행 가능
 
 - 임시 폴더에 테스트용 결과본 생성. Unity 실행과 실행기 빌드 불필요
-- 샘플 표시, 실측 결과와 혼합 방지, 설치 안내 경로 및 시트 간 링크 검사 포함. 20건 모두 통과 시 `Journey reporting checks passed: 20` 표시
+- 샘플 표시, 실측 결과와 혼합 방지, 설치 안내 경로 및 시트 간 링크 검사 포함. 모두 통과 시 `Journey reporting checks passed`와 검사 수 표시
 
 ```powershell
 .\Tools\Test-JourneyReporting.ps1
@@ -127,7 +129,7 @@ $sample = Join-Path ([IO.Path]::GetTempPath()) ('QA-Sample-' + [guid]::NewGuid()
 
 **실행기 검사** · 실행 중인 `UnityQA.exe` 종료 후 아래 순서로 실행. `--build-only`는 창을 열지 않고 실행 파일만 생성
 
-이전 모델과 최종 모델의 이력 구분, 대상 TC 목록, 복귀 횟수, 실패 기록, Qase 설정 및 테스트용 토큰 암호화 등 34개 항목 통과 시 `Launcher checks passed: 34` 표시
+이전 모델과 최종 모델의 이력 구분, 대상 TC 목록, 복귀 횟수, 실패 기록, Qase 설정 및 테스트용 토큰 암호화 등 확인. 모두 통과 시 `Launcher checks passed`와 검사 수 표시
 
 ```powershell
 .\Build-Launcher.cmd --build-only
@@ -177,8 +179,8 @@ $project = (Get-Item -LiteralPath $project -ErrorAction Stop).FullName
 
 `-WhatIf`는 파일 복사 없이 설치 전 검사만 진행. 원본 스크립트 166개, 씬 9개, 구간별 ONNX 모델 16개의 해시와 에디터·패키지 버전, 경로 및 GUID 충돌 확인
 
-- **신규 설치** · `Checked 164 QA files. Missing 164. Conflicts 0.`에서 `Missing`은 추가할 파일 수
-- **설치 완료 상태** · `Checked 164 QA files. Missing 0. Conflicts 0.`이면 기존 파일 모두 일치
+- **신규 설치** · `Checked`는 검사한 QA 파일 수, `Missing`은 추가할 파일 수
+- **설치 완료 상태** · `Missing 0. Conflicts 0.`이면 기존 파일 모두 일치
 - **충돌 또는 오류** · `Package` 오류는 1단계의 필수 버전 확인. `Hash mismatch`, `Existing file differs`, `GUID collision`은 표시된 파일과 대상 폴더 확인. 원본이나 기존 자동화에 변경 사항이 있으면 수정 이력이 없는 별도 프로젝트 준비
 
 ### 3. 설치 후 Unit으로 확인
@@ -189,9 +191,9 @@ $project = (Get-Item -LiteralPath $project -ErrorAction Stop).FullName
 .\Tools\Install.ps1 -ProjectPath $project
 ```
 
-신규 설치 시 `Verified 164 new QA files.` 표시. 같은 파일은 건너뛰고 내용이 다른 파일이 있으면 복사 전 중단
+신규 설치 시 `Verified` 뒤에 추가된 QA 파일 수 표시. 같은 파일은 건너뛰고 내용이 다른 파일이 있으면 복사 전 중단
 
-- `Assets/AIAutomation`, `Assets/FinalRoute`, `Assets/Tests`, `Assets/MLAgents/Models`의 파일과 관련 메타 파일 총 157개
+- `Assets/AIAutomation`, `Assets/FinalRoute`, `Assets/Tests`, `Assets/MLAgents/Models`의 파일과 관련 메타 파일
 - `Config/EllenQA`의 설정·검증 자료 7개. [씬 전환 검사 샘플](../Config/TransitionSamples.json)에 정상 순서, 출구 누락, 순서 오류 3가지 조건 포함
 
 최종 모델 [best-9034.pt](../ReinforcementLearning/Final/best-9034.pt)와 [Python 추론 코드](../Tools/FinalRoute)는 저장소에서 직접 읽으므로 설치 후에도 저장소 폴더 유지
@@ -219,26 +221,27 @@ $unity = (Read-Host 'Unity.exe 전체 경로').Trim().Trim('"')
 
 1. [설치](#unity에서-실행)를 마친 QA용 게임 프로젝트를 Unity에서 열고 스크립트 컴파일 완료 후 **Tools → QA Automation** 선택
 2. 첫 실행 시 **경로 및 연동 설정 → QA 저장소**에 `Build-Launcher.cmd`와 `Tools`가 있는 저장소 최상위 폴더 지정. [QA 전용 Python 환경](#메인-시나리오-테스트) 사용 시 **Python (선택)**을 비워 두고 **Python 자동 선택 · 저장소 .venv** 표시 확인. `ELLEN_QA_PYTHON` 환경 변수가 있으면 해당 경로 우선 사용
-3. 실행 전 씬의 미저장 변경 사항 정리. **테스트 범위**에서 **전체 테스트 57건**, **메인 시나리오 E2E-01** 또는 원하는 항목을 고른 뒤 **테스트 실행** 선택. 실행 중에는 에디터의 Play 버튼 조작 및 같은 프로젝트에서 Windows 실행기 시작 금지
+3. 실행 전 씬의 미저장 변경 사항 정리. **테스트 범위**에서 **전체 테스트 57건**, **메인 시나리오 연동 테스트 9건**, **독립 기능 테스트 4건** 또는 원하는 항목을 고른 뒤 **테스트 실행** 선택. 실행 중에는 에디터의 Play 버튼 조작 및 같은 프로젝트에서 Windows 실행기 시작 금지
 4. PlayMode에서는 **Game** 탭 유지. 테스트 묶음별로 실행기가 Play Mode에 자동 진입한 뒤 종료. **실행 중지**로 중단한 기록은 완료 결과에서 제외
 5. **실행 결과**에서 TC별 결과와 소요 시간 확인. 실패한 TC는 [실패 기록](#실패-기록)에서 스크린샷과 오류 로그 확인. **결과 폴더**에서 전체 `Results.xml`과 `Editor.log` 확인 가능. **이전 기록**에서는 `editor-results.json`이 있는 실행 폴더 선택
 6. **엑셀 저장**으로 새 결과 파일 생성. [Qase 계정 설정](Qase.md) 완료 후 **경로 및 연동 설정**에 프로젝트 코드 입력. **Qase 등록**은 대상 프로젝트와 실행 기록 확인 후 등록을 선택한 경우에만 전송
 
-| 실행 위치 | TC | 실행 횟수 |
+| 전체 테스트 구성 | TC | Unity 테스트 실행 횟수 |
 |---|---:|---:|
 | EditMode | 26 | 26 |
-| 에디터 PlayMode 기능 및 구간 테스트 | 30 | 33 |
-| 에디터 PlayMode 메인 시나리오 | 1 | 1 |
-| 합계 | 57 | 60 |
+| PlayMode 기능 테스트 · 상자 조작 3회 포함 | 18 | 20 |
+| PlayMode 독립 기능 테스트 · 열쇠 획득 경로 2회 포함 | 4 | 5 |
+| PlayMode 메인 시나리오 1건과 연동 기능 8건 | 9 | 1 |
+| 합계 | 57 | 52 |
 
-- **구간별 ONNX 모델** · 조작 보조와 재생 속도 설정 적용
+- **독립 기능 테스트** · 구간별 ONNX 모델로 1배속 실행. 입력 보조 설정 고정. [구간별 단독 실행](#선택-실행)에서는 조작 보조와 재생 속도 선택 가능
 - **메인 시나리오** · 매회 Zone 1에서 `best-9034.pt`로 시작. 1배속, 배경음악 켬, 조작 보조 없음. Python은 모델의 다음 키 조합만 계산
 - **Unity 기본 Test Runner** · E2E-01만 직접 실행할 경우 모델 연결 정보가 없어 해당 테스트 건너뛰기
 
-에디터에서 **전체 테스트 57건**을 실행한 뒤 **결과 폴더**에서 `summary.json` 경로 복사. `executionMode`가 `UnityEditor`인 실행 기록을 [저장소 폴더에서 연 PowerShell](#powershell-준비)로 재검사 가능
+에디터에서 전체 테스트, 메인 시나리오 연동 테스트 또는 독립 기능 테스트 실행 후 **결과 폴더**에서 `summary.json` 경로 복사. `executionMode`가 `UnityEditor`인 실행 기록을 [저장소 폴더에서 연 PowerShell](#powershell-준비)로 재검사 가능
 
 ```powershell
-$report = (Read-Host 'Unity 에디터 전체 테스트의 summary.json 전체 경로').Trim().Trim('"')
+$report = (Read-Host 'Unity 에디터에서 실행한 summary.json 전체 경로').Trim().Trim('"')
 .\Tools\Test-EditorRun.ps1 -SummaryPath $report
 ```
 
@@ -250,7 +253,7 @@ $report = (Read-Host 'Unity 에디터 전체 테스트의 summary.json 전체 �
 4. 왼쪽에서 테스트 선택. **기능 테스트**와 **주요 기능 자동 플레이**는 오른쪽 목록에서 항목 선택
 5. **테스트 실행** 버튼을 한 번 눌러 시작
 
-기본 항목은 **메인 시나리오 · best-9034.pt**. 메인 시나리오와 전체 테스트는 실행기를 열기 전에 [Python 환경](#메인-시나리오-테스트) 준비. 최종 모델 단독 실행 시 게임 화면 표시 여부만 선택 가능(1배속, 배경음악 켬, 조작 보조 없음 고정). 이전 ONNX 모델 비교는 같은 목록에서 별도 선택
+기본 항목은 **메인 시나리오 연동 테스트**의 **메인 시나리오 · best-9034.pt**(9건). 메인 시나리오와 전체 테스트는 실행기를 열기 전에 [Python 환경](#메인-시나리오-테스트) 준비. **독립 기능 테스트**(4건)는 Python 없이 실행 가능. 이전 ONNX 모델 비교는 메인 시나리오 목록에서 별도 선택
 
 | 설정 | 적용 범위 |
 |---|---|
@@ -259,7 +262,7 @@ $report = (Read-Host 'Unity 에디터 전체 테스트의 summary.json 전체 �
 | 메인 시나리오 이동 보조 | 이전 모델 비교에서만 선택 가능 |
 | 자동 플레이 속도 | 0.5배, 1배, 2배, 4배, 최대 중 선택. 최대는 속도 제한 없이 실행 |
 
-- 속도와 보조 설정은 구간별 ONNX 모델에만 적용. 전체 테스트에서도 최종 모델은 1배속 유지
+- 전체 테스트와 독립 기능 테스트에서 **독립 기능 조작 보조 (고정)** 표시는 독립 기능 4건에만 적용. 최종 모델은 항상 1배속, 배경음악 켬, 조작 보조 없음
 - 모델 없이 입력을 재생하는 기능 테스트는 전체 테스트나 Zone 4 추가 검증에서도 기존 실행 조건 유지
 - 선택한 속도는 목표값으로, PC 성능과 씬 로딩 시간에 따라 실제 속도 저하 가능. 실행 중 설정 변경 불가
 
@@ -304,11 +307,31 @@ $report = (Read-Host 'Unity 에디터 전체 테스트의 summary.json 전체 �
 | `Respawn` | 강제 복귀와 사망 후 부활 | `Force`와 `Death`의 복귀 위치 및 체력 |
 | `Box` | 일반 밀기와 복합 입력 비교 | 키를 놓은 후 이동·점프 가능 여부 |
 | `Demo` | Key1 정상 보유, 의도적 제거, 제거 옵션 해제 | `PASS → INJECTION_DETECTED → PASS` 순서와 `DEMO_VERIFIED` 확인 |
-| `Journey` | `best-9034.pt`로 16구간 연속 플레이 | [보스방 입구 도착 및 통과 조건](TestStrategy.md#메인-시나리오-통과-기준) |
+| `Journey` | `best-9034.pt`로 16구간 연속 플레이 | [메인 시나리오](TestStrategy.md#메인-시나리오-통과-기준) 1건과 [연동 기능](TestStrategy.md#주요-기능-자동-플레이-테스트) 8건 |
+| `Conditions` | [독립 기능 테스트](TestStrategy.md#독립-기능-테스트) 4건 | 발판 동반 이동, 첫 번째 열쇠 획득과 유지, 상자 위 재착지 후 통과 |
+
+### 독립 기능 테스트
+
+Unity 에디터와 Windows 실행기에서 **독립 기능 테스트** 선택 또는 아래 명령 사용. `-PlanOnly`로 `count=4`, `attempts=5` 확인 후 실행
+
+```powershell
+.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Conditions -PlanOnly
+.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Conditions
+```
+
+| 실행 항목 | TC | 재현할 조건 |
+|---|---|---|
+| `Zone4b` | AI-05 | 상자로 압력판을 작동하고 이동 발판 탑승 후 키 입력 중지 |
+| `Zone2b` | AI-04 | Key2 보유 상태에서 Zone 2 재방문 시 Key1 획득 |
+| `Retry` | AI-08 | 상자를 민 뒤 추락해 체크포인트 복귀 후 재시도 |
+| `KeyFirst`, `KeyReturn` | PM-03 | Zone 1에서 각각 출발해 Zone 2 첫 방문과 재방문에 Key1 획득 후 Zone 4 진입 |
+
+- **공통 설정** · 1배속, 입력 반복, 사격 보조, 정체 시 확률 행동 적용. 이동 보조 없음. 전체 테스트에서도 동일한 [독립 기능 실행 조건](../ReinforcementLearning/README.md#독립-기능-테스트) 사용
+- **발판 동작 재검증** · `Conditions`와 `All`에서는 발판 탑승 후 키를 놓고 이동 거리 확인. 기존 `-Suite AIStage -Stage Zone4b`는 이 대기 절차 없이 모델로 진행
 
 ### 추가 검사
 
-Zone 4의 PM-15~17과 AI-08을 한 번에 실행하는 명령
+Zone 4의 PM-15~17과 구간별 모델을 사용하는 AI-08을 한 번에 실행하는 명령
 
 ```powershell
 .\Tools\Run-QA.ps1 -ProjectPath $project -Suite Zone4 -Profile Assisted -RepeatActions -ShotAssist -StochasticRecovery -FixedTime
@@ -383,6 +406,8 @@ $python = (Read-Host 'Python 3.12 실행 파일 경로').Trim().Trim('"')
 - **복귀·부활** · 같은 모델로 플레이 재개
 - **제한 시간** · 경과 시간 10분 초과 시 실패로 기록
 - **음악** · 매 방문 시 원본 배경음악 재생 상태와 오디오 출력 신호 검사
+- **결과 9건** · 메인 시나리오 1건은 Unity XML에 기록. 같은 판에서 확인한 연동 기능 8건은 `Journey/Editor.log`의 `FINAL_CHECK`와 `Journey/run.json`에서 확인. 플레이 시간은 메인 시나리오에만 반영
+- **미검증 조건** · 해당 지점에 도달하지 못한 경우 등 필요한 조건이 발생하지 않은 항목은 엑셀 Incomplete, Qase Skipped로 표시. [독립 기능 4건](#독립-기능-테스트)은 이 실행의 집계 대상에서 제외
 
 ### 메인 시나리오 반복 측정
 
@@ -440,20 +465,21 @@ $series = (Read-Host 'Final9034-로 시작하는 반복 측정 폴더 경로').T
 
 ```powershell
 .\Tools\Run-QA.ps1 -ProjectPath $project -Suite All -PlanOnly
-.\Tools\Run-QA.ps1 -ProjectPath $project -Suite All -Profile Assisted -RepeatActions -ShotAssist -StochasticRecovery -FixedTime -MonitorMusic
+.\Tools\Run-QA.ps1 -ProjectPath $project -Suite All
 ```
 
-- **첫 번째 명령** · `count=57`, `attempts=60`이면 상자 3회와 열쇠 경로 2회가 포함된 구성
-- **두 번째 명령** · 실제 테스트 실행 중 음악이 들릴 수 있음. 조작 보조와 시간 고정은 구간별 ONNX 모델에만 적용. PlayMode 입력 재생은 1배속으로 진행
+- **첫 번째 명령** · `count=57`, `attempts=60` 확인. Unity 테스트 52회(EditMode 26회, PlayMode 26회)에 연동 기능 8건을 더한 수
+- **두 번째 명령** · 15개 묶음으로 실행. 상자 조작 3회와 PM-03의 두 경로는 각각 한 건으로 반영해 총 57건 집계
 - **재검증** · 필요한 묶음만 다시 실행한 후 [엑셀 결과본](#엑셀-결과본-만들기)에 반영 가능
 
 ## 결과 읽기
 
-콘솔의 `RUNNING` 옆에 표시된 **게임 프로젝트의 `TestResults/<batchId>/summary.json`** 열기. `verdict`에서 최종 결과, `runs[].report`에서 하위 결과 경로 확인
+콘솔의 `RUNNING` 옆에 표시된 **게임 프로젝트의 `TestResults/<batchId>/summary.json`** 열기. `verdict`에서 최종 결과, `runs[].report`에서 하위 결과 경로 확인. `All`, `Journey`, `Conditions`는 `caseStatuses`에서 TC별 최종 결과 확인
 
 | 실행 결과 | 다음에 확인할 항목 |
 |---|---|
 | `PASS` / `DEMO_VERIFIED` | 일반 검사 통과 / 세 회차를 대조해 의도한 소실 검출 확인 |
+| `INCOMPLETE` | 실행은 끝났지만 확인하지 못한 조건이 남은 경우. `NOT_EXERCISED` 항목과 해당 구간 진행 기록 확인 |
 | `FAIL` | 테스트 기준 미충족. 하위 `run.json`의 `cases[].classification`, `message`와 `Results.xml`에서 `ASSERTION_FAILED`, `RUN_FAIL` 등 [실패 분류](TestStrategy.md) 확인 |
 | `ERROR` | 실행 준비 또는 결과 수집 중 오류 발생. `run.json`의 `issues`와 `Editor.log`에서 `SETUP`, XML 누락, 종료 코드 불일치 등 확인 |
 | `RUNNING` | 실행 중이거나 결과 저장 전 중단된 상태. Unity 프로세스와 `Editor.log` 갱신 여부, PowerShell의 마지막 메시지 확인 |
@@ -476,7 +502,7 @@ $series = (Read-Host 'Final9034-로 시작하는 반복 측정 폴더 경로').T
 | `AIStage -Stage` | Zone2b, Zone3b, Zone3c, Zone3d, Zone4b, Zone4c, Zone4f, Zone4g, Zone4h 중 선택. Zone4c에는 `-FromZone4b` 추가 가능 |
 | `Door`, `Music` | 보스 문 열쇠 조합, 음악 신호 검사. `-MonitorMusic` 선택 시 검사 중 에디터 음소거가 해제되어 소리가 날 수 있음 |
 | `Gap`, `Exit`, `Frame` | 지정 입력으로 점프 시점, 출구 접근, 프레임 조건 비교 |
-| `All` | EditMode, Door, Gameplay, Zone4Input, Force, Death, Box 3회, 주요 기능 자동 플레이 테스트 12건(Smoke, Music, Key1 두 경로, AIStage 8건, Retry), Journey 실행. 진단과 의도적 누락 검사 제외 |
+| `All` | 독립 기능 5회, EditMode, Door, Gameplay, Force, Death, Box 3회, Zone4Input, Journey 1회(연동 기능 8건 포함). 진단과 의도적 누락 검사 제외 |
 
 - **구간별 ONNX 모델** · `Assisted` 사용 시 `-RepeatActions`, `-ShotAssist`, `-StochasticRecovery` 중 하나 이상 지정
 - **이동 보조** · PowerShell에서는 `-RepeatActions`와 `-RouteAssist`를 함께 사용

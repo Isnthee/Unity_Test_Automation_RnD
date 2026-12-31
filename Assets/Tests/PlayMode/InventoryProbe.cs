@@ -33,6 +33,7 @@ namespace EllenQA
         public string Restored { get; private set; }
         public bool Ready => Restored != null && input && (bool)Input.GetProperty("HaveControl").GetValue(input);
         public Component Target => inventory;
+        internal Component Controls => input;
         public readonly System.Collections.Generic.List<string> Scenes = new System.Collections.Generic.List<string>();
 
         public InventoryProbe(RouteSpec spec)

@@ -104,5 +104,42 @@ namespace EllenQA
             VerifyVisit();
             Assert.AreEqual(Visits.Length, verified, "Expected BGM playback across six visits");
         }
+
+        // Each PM-06 phase requires fresh output from the same single advancing track.
+        // Never carry a peak or a sample cursor across a phase or a change of scene.
+        string phase;
+        AudioSource phaseSource;
+        int phaseStart;
+        double phaseDsp;
+        public bool CheckPhase(string name, out string details)
+        {
+            details = null;
+            var source = FindMusic();
+            if (!source || !source.isActiveAndEnabled || !source.loop || source.mute || source.volume <= 0 ||
+                AudioListener.pause || AudioListener.volume <= 0)
+            {
+                phaseSource = null;
+                return false;
+            }
+            if (phase != name || phaseSource != source)
+            {
+                phase = name;
+                phaseSource = source;
+                phaseStart = source.timeSamples;
+                phaseDsp = AudioSettings.dspTime;
+                // Prime Unity's sample buffers before checking the next audio block.
+                source.GetOutputData(samples, 0);
+                AudioListener.GetOutputData(samples, 0);
+                return false;
+            }
+            if (AudioSettings.dspTime <= phaseDsp || source.timeSamples == phaseStart) return false;
+            source.GetOutputData(samples, 0);
+            float track = Peak();
+            AudioListener.GetOutputData(samples, 0);
+            float output = Peak();
+            if (track <= Signal || output <= Signal) return false;
+            details = System.FormattableString.Invariant($"samples={phaseStart}->{source.timeSamples} source={track:E4} listener={output:E4}");
+            return true;
+        }
     }
 }

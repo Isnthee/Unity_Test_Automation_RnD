@@ -167,4 +167,142 @@ Test-QAFinalReader 'FinalMissingKeys' 'ERROR' 'Missing keys.bin'
 Test-QAFinalReader 'FinalShortKeys' 'ERROR' 'Final action trace length mismatch'
 Test-QAFinalReader 'FinalMissingMusic' 'ERROR' 'Incomplete music visits'
 Test-QAFinalReader 'FinalSilentMusic' 'ERROR' 'Invalid music playback evidence at visit 3'
+
+# Preserve a single genuine XML layout while varying observation logs independently.
+function Test-SharedJourney([string]$Name,[string]$Expected) {
+    $dir = (New-Item -ItemType Directory -Path "$root/$Name/Journey").FullName
+    foreach ($file in 'Results.xml','Editor.log','keys.bin','final.json') {
+        Copy-Item -LiteralPath "$root/FinalSuccess/$file" -Destination $dir
+    }
+    $record = [ordered]@{
+        synthetic=$true; runId="$Name/Journey"; platform='PlayMode'; suite='Journey'; test='Journey'
+        expectedCases=@{'E2E-01'='EllenQA.FinalJourneyTests.OriginalRoute_9034'}
+        models=@{'best-9034.pt'='1645b76e7992a7e87d2047780379e4abf47513a1db52ebd06be2638cad087516'}
+        journeyChecksRequired=$true; seed=42; playbackSpeed='1'; exitCode=0; startedUtc=[DateTime]::UtcNow.ToString('o')
+    }
+    $legacy = $Name -like 'Shared*'
+    $record.legacyShared = $legacy
+    $ids = @(if ($legacy) { Get-QALegacyJourneyCheckIds } else { Get-QAJourneyCheckIds })
+    foreach ($id in $ids) {
+        $check = [ordered]@{caseId=$id; required=@('contact','effect'); facts=@('contact','effect'); optional=@(); keyPath=''; error=''}
+        if ($id -eq 'PM-03') { $check.keyPath = if ($Name -eq 'SharedReturn') { 'Return' } else { 'First' } }
+        if ($id -eq 'AI-05' -and $Name -eq 'SharedSetup') { $check.error = 'SETUP sensor' }
+        if ($id -eq 'AI-07' -and $Name -in 'SharedFail','LinkedFail') { $check.facts = @('contact') }
+        if ($id -eq 'AI-08' -and $Name -eq 'SharedFirst') { $check.facts = @(); $check.optional = @('contact') }
+        if ($id -eq 'PM-06' -and $Name -eq 'SharedMissing') { continue }
+        if ($id -eq 'AI-02' -and $Name -eq 'LinkedUnreached') { $check.optional=@('contact'); $check.facts=@() }
+        if ($id -eq 'AI-01' -and $Name -eq 'LinkedMissing') { continue }
+        if ($id -eq 'PM-02' -and $Name -eq 'LinkedExtra') { $check.caseId = 'AI-05' }
+        $line = 'FINAL_CHECK ' + (ConvertTo-Json -InputObject $check -Compress)
+        Add-Content -LiteralPath "$dir/Editor.log" -Encoding UTF8 -Value $line
+        if ($id -eq 'AI-01' -and $Name -eq 'SharedDuplicate') {
+            Add-Content -LiteralPath "$dir/Editor.log" -Encoding UTF8 -Value $line
+        }
+    }
+    Complete-QAResult -Directory $dir -Record $record
+    $summary = [ordered]@{
+        batchId=$Name; synthetic=$true; suite='Journey'; plannedIds=(@('E2E-01')+$ids)
+        journeyModel='best-9034.pt'; journeyChecks=$ids; runs=@()
+    }
+    Add-QARunToSummary $summary $record
+    Complete-QABatch $summary $record.cases.caseId (1+$ids.Count)
+    $null = Write-QACompletedSummary "$root/$Name/summary.json" $summary
+    $entry = $summary.runs[0]
+    if ($summary.verdict -ne $Expected -or $record.passed -ne 1 -or $record.failed -ne 0) { throw "$Name $($record.issues)" }
+    if ($Expected -ne 'ERROR' -and !$legacy) {
+        if ($summary.caseStatuses.Count -ne 9 -or $entry.caseStatuses.Count -ne 9 -or
+            $summary.caseStatuses.'E2E-01' -ne 'Pass' -or
+            @((Get-QAConditionIds) | Where-Object { $summary.caseStatuses.Contains($_) }).Count -or
+            ($Name -eq 'LinkedFail' -and $summary.caseStatuses.'AI-07' -ne 'Fail') -or
+            ($Name -eq 'LinkedUnreached' -and $summary.caseStatuses.'AI-02' -ne 'Incomplete')) {
+            throw "Unexpected linked result $Name"
+        }
+    } elseif ($Expected -ne 'ERROR') {
+        if ($record.cases.Count -ne 13 -or $entry.caseStatuses.'E2E-01' -ne 'Pass' -or
+            $entry.caseStatuses.'PM-03' -ne 'Incomplete' -or ($Name -eq 'SharedFail' -and $entry.caseStatuses.'AI-07' -ne 'Fail') -or
+            ($Name -eq 'SharedSetup' -and $entry.caseStatuses.'AI-05' -ne 'Blocked') -or
+            ($Name -eq 'SharedFirst' -and $entry.caseStatuses.'AI-08' -ne 'Incomplete')) { throw "Shared breakdown $Name" }
+    } elseif (!($record.issues -match 'FINAL_CHECK')) { throw "Expected missing or duplicate observation in $Name" }
+    Write-Output "OK $Name"
+}
+Test-SharedJourney 'SharedFirst' 'INCOMPLETE'
+Test-SharedJourney 'SharedReturn' 'INCOMPLETE'
+Test-SharedJourney 'SharedFail' 'FAIL'
+Test-SharedJourney 'SharedSetup' 'FAIL'
+Test-SharedJourney 'SharedMissing' 'ERROR'
+Test-SharedJourney 'SharedDuplicate' 'ERROR'
+Test-SharedJourney 'LinkedOnly' 'PASS'
+Test-SharedJourney 'LinkedFail' 'FAIL'
+Test-SharedJourney 'LinkedUnreached' 'INCOMPLETE'
+Test-SharedJourney 'LinkedMissing' 'ERROR'
+Test-SharedJourney 'LinkedExtra' 'ERROR'
+
+$reader = Join-Path $PSScriptRoot 'Get-QACaseResults.ps1'
+$bothPaths = @("$root/SharedReturn/summary.json","$root/SharedFirst/summary.json")
+$merged = @(& $reader -SummaryPath $bothPaths)
+$keys = $merged | Where-Object caseId -eq 'PM-03'
+if ($keys.status -ne 'Pass' -or $keys.attempts.Count -ne 2 -or $keys.seconds -ne 0 -or
+    $keys.attempts.slot -notcontains 'First' -or $keys.attempts.slot -notcontains 'Return' -or
+    ($merged | Where-Object caseId -eq 'AI-08').status -ne 'Pass') {
+    throw 'Both paths or previously observed fall not accounted for'
+}
+Write-Output 'OK SharedTwoPaths'
+$partial = @(& $reader -SummaryPath @("$root/SharedFirst/summary.json","$root/SharedFail/summary.json"))
+if (($partial | Where-Object caseId -eq 'PM-03').status -ne 'Incomplete' -or
+    ($partial | Where-Object caseId -eq 'E2E-01').status -ne 'Pass' -or
+    ($partial | Where-Object caseId -eq 'AI-07').status -ne 'Fail') {
+    throw 'Repeated visits to the same path must not complete PM-03 or mask independent failures'
+}
+Write-Output 'OK SharedRepeatedPath'
+# Mutate only the synthetic report to ensure that cached result labels
+# cannot be used in place of the original observations.
+$syntheticPath = "$root/SharedFail/Journey/run.json"
+$unmodified = [IO.File]::ReadAllBytes($syntheticPath)
+try {
+    $bad = Get-Content $syntheticPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    ($bad.cases | Where-Object caseId -eq 'AI-07').result='Passed'
+    Write-QAJson $syntheticPath $bad
+    try { $null = & $reader -SummaryPath "$root/SharedFail/summary.json"; throw 'Accepted incorrect AI-07' }
+    catch { if ($_.Exception.Message -notlike 'Changed shared result AI-07*') { throw } }
+} finally { [IO.File]::WriteAllBytes($syntheticPath,$unmodified) }
+Write-Output 'OK SharedChangedCase'
+
+# Recording a ride alone does not prove the player was carried: AI-05 must
+# release every key for its entire independent measurement interval.
+$trace = Join-Path $root 'Ride.jsonl'
+$text = @(
+    'ELLEN_QA HANDOFF policy=EllenZone4b input=keyboard phase=neutral_ride action=78'
+    'ELLEN_QA OBS neutralAboard frame=101 step=81'
+    'ELLEN_QA OBS carried frame=109 step=89'
+    'ELLEN_QA HANDOFF policy=EllenZone4b input=policy phase=after_ride action=110'
+) -join [Environment]::NewLine
+$samples = @(79..110 | ForEach-Object {
+    [ordered]@{ caseId='AI-05'; source='PlatformNeutral'; action=$_; nextX=0; nextJump=$false
+        nextDown=$false; nextGun=$false; nextMelee=$false; nextInteract=$false } | ConvertTo-Json -Compress
+})
+Set-Content -LiteralPath $trace -Value $samples -Encoding UTF8
+Assert-QANeutralRide $trace $text
+Write-Output 'OK IndependentRide'
+$edge = "ELLEN_QA HANDOFF input=keyboard phase=neutral_ride action=6`nELLEN_QA HANDOFF input=policy phase=after_ride action=38`n"
+$earlier = @($samples | ForEach-Object {
+    $row = $_ | ConvertFrom-Json
+    $row.action -= 72
+    $row | ConvertTo-Json -Compress
+})
+Set-Content -LiteralPath $trace -Value ($earlier + $samples) -Encoding UTF8
+Assert-QANeutralRide $trace ($edge + $text)
+Write-Output 'OK IndependentRideAfterEdge'
+$failedRide = $edge.Replace('ELLEN_QA HANDOFF input=policy', "ELLEN_QA OBS neutralAboard frame=11 step=10`nELLEN_QA HANDOFF input=policy")
+try { Assert-QANeutralRide $trace ($failedRide + $text); throw 'Accepted second ride after a failed first ride' }
+catch { if ($_.Exception.Message -notlike 'Missing or out-of-order AI-05*') { throw } }
+Write-Output 'OK IndependentRideNoReplacement'
+$samples[9] = $samples[9].Replace('"nextX":0','"nextX":1')
+Set-Content -LiteralPath $trace -Value $samples -Encoding UTF8
+try { Assert-QANeutralRide $trace $text; throw 'Accepted active movement' }
+catch { if ($_.Exception.Message -notlike 'Unexpected platform input*') { throw } }
+Write-Output 'OK IndependentRideActive'
+Set-Content -LiteralPath $trace -Value $samples[0..8] -Encoding UTF8
+try { Assert-QANeutralRide $trace $text; throw 'Accepted partial neutral window' }
+catch { if ($_.Exception.Message -notlike 'Expected 32 neutral actions*') { throw } }
+Write-Output 'OK IndependentRideShort'
 Write-Output "Synthetic reports: $root"

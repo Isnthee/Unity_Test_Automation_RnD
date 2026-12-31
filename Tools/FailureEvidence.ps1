@@ -68,22 +68,32 @@ function Save-QAFailureEvidence {
     if ($Document) {
         foreach ($node in $Document.SelectNodes('//test-case')) { $byTest[$node.GetAttribute('fullname')] = $node }
     }
-    foreach ($id in $Record.expectedCases.Keys) {
+    $shared = @{}
+    if ($Record.journeyChecksRequired -and $job -ceq 'Journey') {
+        foreach ($check in $Record.cases) {
+            if ($check.source -eq 'FINAL_CHECK' -and $check.caseId -cmatch '^(AI-0[1-8]|PM-0[1236])$') {
+                $shared[$check.caseId] = $check
+            }
+        }
+    }
+    foreach ($id in (@($Record.expectedCases.Keys) + @($shared.Keys))) {
         try {
             if ($id -cnotmatch '^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$') { throw 'Invalid TC ID' }
-            $name = $Record.expectedCases[$id]
+            $joint = $shared.ContainsKey($id)
+            $name = if ($joint) { $id } else { $Record.expectedCases[$id] }
             $source = $null
-            if ($Record.platform -eq 'PlayMode' -and $name -cmatch '^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$') {
+            if ($Record.platform -eq 'PlayMode' -and ($joint -or $name -cmatch '^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$')) {
                 $source = Join-Path $screens $name
             }
             $node = $byTest[$name]
             $entries = @($Record.cases | Where-Object caseId -ceq $id)
             $item = $entries | Select-Object -First 1
-            if ($node -and $node.GetAttribute('result') -eq 'Passed' -and !$invalid) {
+            if (($node -and $node.GetAttribute('result') -eq 'Passed' -and !$invalid) -or
+                ($joint -and $item.classification -in 'PASS','NOT_EXERCISED')) {
                 if ($source) { Move-QACaseScreens -Source $source }
                 continue
             }
-            if (!$node -and (!$source -or ![IO.Directory]::Exists($source))) { continue }
+            if (!$node -and !$joint -and (!$source -or ![IO.Directory]::Exists($source))) { continue }
             $status = if ($Record.verdict -eq 'INJECTION_DETECTED') { 'Injection detected' }
                 elseif ($invalid -or $entries.Count -ne 1 -or $item.classification -in 'SETUP','NOT_RUN' -or
                         $item.result -notlike 'Failed*') { 'Blocked' }
@@ -102,6 +112,20 @@ function Save-QAFailureEvidence {
                 "Status: $status"
                 "Classification: $($item.classification)"
                 $common
+                if ($joint) {
+                    "Shared NUnit: $($Record.expectedCases['E2E-01'])"
+                    '[Message]'
+                    $item.message
+                    # Keep the local trace focused on this check, even when
+                    # the rest of the scenario ran for several more minutes.
+                    if (Test-Path -LiteralPath "$Directory/Editor.log" -PathType Leaf) {
+                        ''
+                        '[Last 40 lines of this test output]'
+                        [IO.File]::ReadLines("$Directory/Editor.log",[Text.Encoding]::UTF8) |
+                            Where-Object { $_.StartsWith("FINAL_OBS $id ",[StringComparison]::Ordinal) } |
+                            Select-Object -Last 40
+                    }
+                }
                 if ($node) {
                     "NUnit: $($node.GetAttribute('result'))"
                     "Start: $($node.GetAttribute('start-time'))"

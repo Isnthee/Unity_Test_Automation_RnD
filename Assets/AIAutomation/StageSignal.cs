@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,6 +26,7 @@ namespace Gamekit2D
         readonly string[] prerequisites;
         readonly StageSignal sensor;
         readonly string key;
+        readonly Action<string, string> observed;
         Collider2D pickup;
         Collider2D exit;
         Pushable box;
@@ -43,14 +43,31 @@ namespace Gamekit2D
         float restoredX;
         int restoredDirection;
         bool riding;
+#if UNITY_EDITOR
+        bool platformCheck;
+#endif
         public string Failure { get; private set; }
         public int Kills => kills;
         public int Seen => seen;
 
         void Mark(string name, string detail = "")
         {
-            if (facts.Add(name))
-                Debug.Log($"ELLEN_QA OBS {name} frame={Time.frameCount} step={EllenRun.Actions} {detail}");
+            if (!facts.Add(name)) return;
+            if (observed != null) observed(name, detail);
+#if UNITY_EDITOR
+            else Debug.Log($"ELLEN_QA OBS {name} frame={Time.frameCount} step={EllenRun.Actions} {detail}");
+#endif
+        }
+
+        int Index
+        {
+            get
+            {
+#if UNITY_EDITOR
+                if (observed == null) return EllenRun.Index;
+#endif
+                return EllenQA.Final.FinalBridge.Completed;
+            }
         }
 
         StageSignal Observe(GameObject target)
@@ -65,19 +82,31 @@ namespace Gamekit2D
             if (!ok) throw new InvalidOperationException("SETUP " + msg);
         }
 
-        public StageEvidence(string label)
+#if UNITY_EDITOR
+        public StageEvidence(string label) : this(label, EllenRun.StagePlayer, null) {}
+#endif
+
+        internal StageEvidence(string label, PlayerCharacter character, Action<string, string> record)
         {
             stage = label;
-            player = EllenRun.StagePlayer;
+            observed = record;
+            player = character;
             items = player.GetComponent<InventoryController>();
             var all = new[] { "Staff", "Gun", "Key1", "Key2", "Key3" };
             var present = all.Where(items.HasItem).ToArray();
             prerequisites = all.Take(stage.StartsWith("Zone3") ? 2 : stage == "Zone4h" ? 5 : 4).ToArray();
-            Require(present.Length == 0 || (stage == "Zone3c" && present.SequenceEqual(prerequisites)), "unexpected inventory " + string.Join(",",present));
-            foreach (var item in prerequisites.Except(present)) items.AddItem(item);
-            int previousHp = player.damageable.CurrentHealth;
-            Require(prerequisites.All(items.HasItem) && EllenRun.Actions == 0, "prerequisites");
-            Debug.Log($"ELLEN_QA PREREQ stage={stage} already={string.Join(",",present)} items={string.Join(",",prerequisites)} hp={previousHp} pos={player.transform.position}");
+#if UNITY_EDITOR
+            // Only the legacy isolated test supplies inventory. The full route must earn every item.
+            if (observed == null)
+            {
+                Require(present.Length == 0 || (stage == "Zone3c" && present.SequenceEqual(prerequisites)), "unexpected inventory " + string.Join(",",present));
+                foreach (var item in prerequisites.Except(present)) items.AddItem(item);
+                int previousHp = player.damageable.CurrentHealth;
+                Require(prerequisites.All(items.HasItem) && EllenRun.Actions == 0, "prerequisites");
+                Debug.Log($"ELLEN_QA PREREQ stage={stage} already={string.Join(",",present)} items={string.Join(",",prerequisites)} hp={previousHp} pos={player.transform.position}");
+            }
+#endif
+            Require(prerequisites.All(items.HasItem), "missing prerequisites " + string.Join(",",present));
             key = stage == "Zone3d" ? "Key2" : stage == "Zone4g" ? "Key3" : null;
             sensor = Observe(player.gameObject);
             try
@@ -95,7 +124,7 @@ namespace Gamekit2D
                     foreach (var name in new[] { "BridgeSwitch1", "BridgeSwitch2" })
                     {
                         var bridge = UnityEngine.Object.FindObjectsByType<InteractOnTrigger2D>().Single(t => t.name == name);
-                        void Activated() => Mark(name, $"index={EllenRun.Index} player={player.transform.position}");
+                        void Activated() => Mark(name, $"index={Index} player={player.transform.position}");
                         bridge.OnEnter.AddListener(Activated);
                         cleanup.Add(() => { if (bridge) bridge.OnEnter.RemoveListener(Activated); });
                     }
@@ -112,7 +141,9 @@ namespace Gamekit2D
                     exit = UnityEngine.Object.FindObjectsByType<TransitionPoint>().Single(t => t.newSceneName == "Zone2").GetComponent<BoxCollider2D>();
                     Require(exit && exit.enabled && exit.isTrigger, "Zone2 exit");
                     Mark("exitReady", $"center={exit.bounds.center} size={exit.bounds.size}");
-                    SceneManager.sceneLoaded += Loaded;
+#if UNITY_EDITOR
+                    if (observed == null) SceneManager.sceneLoaded += Loaded;
+#endif
                 }
                 if (stage == "Zone4b" || stage == "Zone4f" || stage == "Zone4h")
                 {
@@ -186,6 +217,14 @@ namespace Gamekit2D
                 if (!pad.platformCatcher.HasCaughtObject(box.gameObject)) return;
                 liftAtPress = lift.transform.position;
                 Mark("pressed", $"box={box.transform.position} lift={liftAtPress}");
+#if UNITY_EDITOR
+                if (observed == null && !platformCheck && EllenRun.SingleStage &&
+                    EllenRun.LaunchArguments.Contains("-ellenPlatformCheck"))
+                {
+                    platformCheck = true;
+                    EllenRun.RideTarget = lift;
+                }
+#endif
             }
             evt.AddListener(Pressed);
             cleanup.Add(() => evt.RemoveListener(Pressed));
@@ -218,7 +257,7 @@ namespace Gamekit2D
             if (box && other.GetComponent<Pushable>() == box) Mark("boxContact", $"pos={box.transform.position}");
             if (other == exit)
             {
-                Mark("exitContact", $"pos={player.transform.position} vx={velocity:F2} index={EllenRun.Index}");
+                Mark("exitContact", $"pos={player.transform.position} vx={velocity:F2} index={Index}");
                 if (!prerequisites.All(items.HasItem)) Failure = "INVENTORY_LOST before exit";
             }
         }
@@ -241,17 +280,47 @@ namespace Gamekit2D
             {
                 var cc=player.GetComponent<CharacterController2D>();
                 bool aboard=cc.IsGrounded && cc.GroundColliders.Any(c=>c && c.GetComponentInParent<MovingPlatform>()==lift);
+#if UNITY_EDITOR
+                if (platformCheck)
+                {
+                    // Exclude momentum from the landing and all model-driven
+                    // movement. Both distances start at the same resting pose.
+                    aboard = aboard && EllenRun.NeutralRide && PlayerInput.Instance &&
+                        PlayerInput.Instance.HaveControl && Mathf.Abs(PlayerInput.Instance.Horizontal.Value) < .01f &&
+                        Mathf.Abs(player.GetMoveVector().x) < .01f && lift.platformCatcher &&
+                        lift.platformCatcher.HasCaughtObject(player.gameObject);
+                    if (aboard)
+                    {
+                        EllenRun.RideStartedAtRest = true;
+                        Mark("neutralAboard", $"platform={lift.transform.position} player={pos}");
+                    }
+                }
+#endif
                 if (aboard && !riding)
                 {
                     rideStart=lift.transform.position;
                     riderStart=pos;
                     Mark("aboard", $"pos={pos}");
                 }
+                if (observed != null && aboard && PlayerInput.Instance)
+                {
+                    float direction = PlayerInput.Instance.Horizontal.Value;
+                    if (Mathf.Abs(direction) > .5f)
+                        Mark(direction < 0 ? "rideLeft" : "rideRight", $"axis={direction}");
+                    if (lift.platformCatcher && lift.platformCatcher.HasCaughtObject(player.gameObject))
+                        Mark("caughtByLift");
+                }
                 // Zone4's pad starts a horizontally travelling platform.
                 var platformDelta=(Vector2)lift.transform.position-rideStart;
                 var riderDelta=(Vector2)pos-riderStart;
-                if (aboard && platformDelta.magnitude>.25f && Vector2.Dot(riderDelta,platformDelta.normalized)>.25f)
-                    Mark("carried", $"platform={platformDelta} player={riderDelta}");
+                if (aboard && platformDelta.magnitude>.25f)
+                {
+                    if (observed != null) Mark("rideDistance", $"platform={platformDelta} player={riderDelta}");
+                    if (Vector2.Dot(riderDelta,platformDelta.normalized)>.25f)
+                        Mark("carried", $"platform={platformDelta} player={riderDelta}");
+                }
+                if (observed != null && !aboard && riding && facts.Contains("rideDistance"))
+                    Mark("leftLift", $"platform={platformDelta} player={riderDelta}");
                 riding=aboard;
             }
             if (facts.Contains("closed"))
@@ -268,9 +337,16 @@ namespace Gamekit2D
             {
                 if (physics) { velocity = (pos.x - lastX) / Time.fixedDeltaTime; lastX = pos.x; }
                 if (Mathf.Abs(pos.x-7.4f)<.9f && Mathf.Abs(pos.y-.9f)<2.5f)
-                    Mark("goalArea", $"pos={pos} vx={velocity:F2} index={EllenRun.Index}");
+                    Mark("goalArea", $"pos={pos} vx={velocity:F2} index={Index}");
             }
-            if ((stage == "Zone3d" || stage == "Zone4b") && EllenRun.Actions % 4 == 0) Enemies();
+            if (stage == "Zone3d" || stage == "Zone4b")
+            {
+#if UNITY_EDITOR
+                if (observed == null) { if (EllenRun.Actions % 4 == 0) Enemies(); }
+                else
+#endif
+                if (physics) Enemies();
+            }
             foreach (var check in checks) check();
         }
 
@@ -294,6 +370,7 @@ namespace Gamekit2D
             }
         }
 
+#if UNITY_EDITOR
         void Loaded(Scene scene, LoadSceneMode mode)
         {
             if (scene.path != "Assets/2DGamekit/Scenes/Zone2.unity") { Failure = "unexpected transition " + scene.path; return; }
@@ -307,6 +384,7 @@ namespace Gamekit2D
             Mark("loaded", "items=" + string.Join(",", prerequisites.Where(restored.HasItem)));
             if (!prerequisites.All(restored.HasItem)) Failure = "RESTORE_MISSING inventory";
         }
+#endif
 
         public void Poll()
         {
@@ -328,11 +406,13 @@ namespace Gamekit2D
 
         public void Dispose()
         {
+#if UNITY_EDITOR
             SceneManager.sceneLoaded -= Loaded;
             if (restored) restored.OnInventoryLoaded -= Restored;
+#endif
+            if (sensor) { sensor.Sample = null; sensor.Contact = null; }
             foreach (var release in cleanup) release();
             cleanup.Clear();
         }
     }
 }
-#endif

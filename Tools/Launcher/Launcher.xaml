@@ -94,7 +94,7 @@
   </Window.Resources>
   <Grid Background="White">
     <Grid x:Name="Main">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="221"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="258"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <Grid Background="#173B37">
         <Grid.RowDefinitions><RowDefinition Height="84"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="25,0,0,0">
@@ -107,8 +107,9 @@
         <TextBlock Grid.Row="1" Text="테스트 선택" Foreground="#A5C2BB" FontSize="12" Margin="29,14,0,10"/>
         <ListBox x:Name="Suites" Grid.Row="2" Background="#173B37" BorderThickness="0" Margin="13,0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" FontSize="14">
-          <ListBoxItem>메인 시나리오</ListBoxItem>
+          <ListBoxItem>메인 시나리오 연동 테스트</ListBoxItem>
           <ListBoxItem>전체 테스트</ListBoxItem>
+          <ListBoxItem>독립 기능 테스트</ListBoxItem>
           <ListBoxItem>단위 테스트</ListBoxItem>
           <ListBoxItem>기능 테스트</ListBoxItem>
           <ListBoxItem>주요 기능 자동 플레이</ListBoxItem>

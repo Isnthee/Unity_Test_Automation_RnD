@@ -56,6 +56,7 @@ namespace EllenQA
             var clock = new System.Diagnostics.Stopwatch();
             float initialVolume = AudioListener.volume;
             using (var probe = new InventoryProbe(spec))
+            using (var checks = new FinalJourneyChecks(probe, music))
             try
             {
                 int count = int.Parse(Arg("-qaVoices"));
@@ -74,10 +75,12 @@ namespace EllenQA
                     probe.Sample();
                     Assert.IsNull(probe.Failure, probe.Failure);
                     music.Observe();
+                    checks.Poll(Read<int>("Completed"));
                     yield return null;
                 }
                 double elapsed = clock.Elapsed.TotalSeconds;
                 probe.Sample();
+                checks.Poll(Read<int>("Completed"));
                 string reason = Read<string>("Result") ?? "timeout";
                 Debug.Log(FormattableString.Invariant($"FINAL_ROUTE result={reason} elapsed={elapsed:F3} stages={Read<int>("Completed")} actions={Read<int>("Actions")} deaths={Read<int>("Deaths")} forced={Read<int>("Forced")} resumed={Read<int>("Resumed")} mismatches={Read<int>("Mismatches")} arrivals={Read<int>("Arrivals")} graces={Read<int>("Graces")} scenes={Read<string>("SceneOrder")}"));
                 Assert.AreEqual("success",reason);
@@ -105,10 +108,12 @@ namespace EllenQA
                 CollectionAssert.AreEquivalent(spec.trackedItems,probe.Snapshot().Split(','));
                 DoorTests.VerifyFinalDoor(probe.Target);
                 Assert.AreEqual(Identity,Sha(model));
+                yield return checks.ObserveStopped();
             }
             finally
             {
                 FailureCapture.Freeze();
+                checks.Report();
                 Call("Stop");
                 AudioListener.volume = initialVolume;
             }

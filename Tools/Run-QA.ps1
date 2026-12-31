@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string]$ProjectPath,
-    [ValidateSet('Unit','EditMode','Gameplay','Zone4','Zone4Input','Retry','Smoke','Journey','Key1','Fault','Recovery','Basic','All','Demo','AIStage','Box','Door','Music','Respawn','Force','Death','Frame','Gap','GapEarly','GapLate','Exit','ExitRun','ExitPulse')]
+    [ValidateSet('Unit','EditMode','Gameplay','Zone4','Zone4Input','Retry','Smoke','Journey','Conditions','Key1','Fault','Recovery','Basic','All','Demo','AIStage','Box','Door','Music','Respawn','Force','Death','Frame','Gap','GapEarly','GapLate','Exit','ExitRun','ExitPulse')]
     [string]$Suite = 'Basic',
     [string]$Stage,
     [switch]$FromZone4b,
@@ -39,11 +39,16 @@ foreach ($required in 'ProjectSettings/ProjectVersion.txt','Assets/Tests/EditMod
 if ($PSBoundParameters.ContainsKey('Rounds') -and $Suite -ne 'Box') { throw 'Rounds requires Box.' }
 if ($LegacyJourney -and $Suite -notin 'Journey','All') { throw 'LegacyJourney requires Journey or All.' }
 $finalJourney = !$LegacyJourney -and $Suite -in 'Journey','All'
-if ($finalJourney -and ($RouteAssist -or ($Suite -eq 'Journey' -and ($Profile -ne 'Baseline' -or $FixedTime -or ($Speed -and $Speed -ne '1'))))) {
-    throw 'The signed-off Journey runs at 1x with no assists. Use -LegacyJourney only for the old ONNX tests.'
+$split = $finalJourney -or $Suite -eq 'Conditions'
+$independent = $split -and $Suite -ne 'Journey'
+$conditionJobs = @('Zone4b','Zone2b','Retry','KeyFirst','KeyReturn')
+$conditionFlags = @('-ellenAssisted','-ellenRepeatActions','-ellenShotAssist','-ellenStochasticRecovery','-ellenFixedTime','-ellenSpeed','1')
+if ($split -and ($RouteAssist -or $Profile -ne 'Baseline' -or $ShotAssist -or $StochasticRecovery -or
+        $RepeatActions -or $FixedTime -or ($Speed -and $Speed -ne '1'))) {
+    throw 'Journey, Conditions and All have fixed test profiles at 1x. Choose an individual ONNX test to change options.'
 }
-if ($finalJourney -and $Suite -eq 'Journey') { $Speed = '1' }
-if ($Speed) {
+if ($split) { $Speed = '1' }
+if ($Speed -and !$split) {
     if ($Suite -notin 'Journey','Smoke','Key1','Fault','Recovery','Basic','All','Demo','AIStage','Music','Retry','Zone4') {
         throw 'Speed requires a model-driven test. Keyboard replays and EditMode retain their normal timing.'
     }
@@ -51,7 +56,7 @@ if ($Speed) {
         throw 'Speed requires PlaybackPacing.cs. Run Tools/Install.ps1 for this project first.'
     }
     if ($Speed -eq 'Max') { $Speed = 'Max' }
-    if (!$finalJourney -or $Suite -ne 'Journey') { $FixedTime = $true }
+    $FixedTime = $true
 }
 if ($Suite -in 'Gameplay','Zone4Input','Box','Frame','Force','Death','Respawn','Gap','GapEarly','GapLate','Exit','ExitRun','ExitPulse') {
     if ($PSBoundParameters.ContainsKey('Profile') -and $Profile -ne 'Replay') { throw "$Suite requires Replay." }
@@ -87,7 +92,7 @@ if ($ShotAssist) { $flags += '-ellenShotAssist' }
 if ($StochasticRecovery) { $flags += '-ellenStochasticRecovery' }
 if ($RepeatActions) { $flags += '-ellenRepeatActions' }
 if ($FixedTime) { $flags += '-ellenFixedTime' }
-if ($Speed -and !($finalJourney -and $Suite -eq 'Journey')) { $flags += '-ellenSpeed', $Speed }
+if ($Speed -and !$split) { $flags += '-ellenSpeed', $Speed }
 $catalogFile = Join-Path $ProjectPath 'Config\EllenQA\CaseCatalog.json'
 $catalog = Get-Content -LiteralPath $catalogFile -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($finalJourney -and $catalog.'E2E-01' -cne 'EllenQA.FinalJourneyTests.OriginalRoute_9034') { throw 'Update the installed QA package before running the final Journey.' }
@@ -105,7 +110,7 @@ if ($Suite -in 'Gameplay','All') {
 }
 if ($Suite -in 'Box','All') { foreach ($i in 1..$Rounds) { $playCases["Box$i"] = 'TC-BOX-001' } }
 $playCases.KeyFirst = $playCases.KeyReturn = 'PM-03'
-if ($Suite -in 'AIStage','All') {
+if ($Suite -in 'AIStage','All','Conditions') {
     $specs = (Get-Content -LiteralPath "$ProjectPath/Config/EllenQA/RouteSpec.json" -Raw -Encoding UTF8 | ConvertFrom-Json).stages
     $starts = (Get-Content -LiteralPath "$ProjectPath/Config/EllenQA/StageStarts.json" -Raw -Encoding UTF8 | ConvertFrom-Json).starts
     foreach ($point in $starts) {
@@ -126,10 +131,16 @@ if ($Suite -in 'AIStage','All') {
 
 $tests = switch ($Suite) {
     'Basic' { 'EditMode','Smoke' }
+    'Conditions' { $conditionJobs }
     'All'   {
-        'EditMode','Door','Gameplay','Force','Death','Box1','Box2','Box3','Smoke','Music','KeyFirst','KeyReturn'
-        $selected | Where-Object { $playCases[$_] -notlike 'DG-*' }
-        'Zone4Input','Retry','Journey'
+        if ($independent) { $conditionJobs }
+        'EditMode','Door','Gameplay','Force','Death','Box1','Box2','Box3'
+        if (!$finalJourney) {
+            'Smoke','Music','KeyFirst','KeyReturn'
+            $selected | Where-Object { $playCases[$_] -notlike 'DG-*' }
+            'Retry'
+        }
+        'Zone4Input','Journey'
     }
     'Zone4' { 'Zone4Input','Retry' }
     'AIStage' {
@@ -149,6 +160,7 @@ $tests = switch ($Suite) {
 }
 $planned = foreach ($test in $tests) {
     if ($test -eq 'Gameplay') { $gameplayIds }
+    elseif ($test -eq 'Journey' -and $finalJourney) { 'E2E-01'; Get-QAJourneyCheckIds }
     elseif ($test -eq 'Zone4Input') { $zoneIds }
     elseif ($test -eq 'Door') { 'PM-04.All','PM-04.NoKey1','PM-04.NoKey2','PM-04.NoKey3' }
     elseif ($test -in 'EditMode','Unit') {
@@ -186,7 +198,15 @@ New-Item -ItemType Directory -Path $folder | Out-Null
 $summary = [ordered]@{batchId=$batchId; suite=$Suite; showGame=[bool]$ShowGame; requestedProfile=$Profile; requestedFlags=$flags; plannedIds=$unique; verdict='RUNNING'; runs=@()}
 if ($Speed) { $summary.playbackSpeed = $Speed }
 if ($RouteAssist) { $summary.routeAssist = $true }
-if ($finalJourney) { $summary.journeyModel = 'best-9034.pt' }
+if ($independent) {
+    $summary.independentCases = @(Get-QAConditionIds)
+    $summary.independentFlags = $conditionFlags
+    $summary.requestedProfile = if ($finalJourney) { 'Mixed' } else { 'Assisted' }
+}
+if ($finalJourney) {
+    $summary.journeyModel = 'best-9034.pt'
+    $summary.journeyChecks = @(Get-QAJourneyCheckIds)
+}
 if ($EditorBatchId) { $summary.executionMode = 'UnityEditor' }
 Write-QAJson $summaryPath $summary
 Write-Output "$Suite RUNNING  $summaryPath"
@@ -228,7 +248,11 @@ foreach ($test in $tests) {
         if ($test -eq 'Journey') { $expected[$id] = 'EllenQA.OriginalSceneTests.OriginalRoute_All16Stages' }
         $category = if ($id -eq 'PM-03') { 'OriginalKey1' } elseif ($id -eq 'TC-BOX-001') { 'BoxReplay' } elseif ($stageModels.ContainsKey($test)) { "AIStage_$test" } else { "Original$test" }
         $filter = "-testPlatform PlayMode -testCategory $category -ellenTrace $batchId/$test $id"
-        if (!$replay) { $filter += ' ' + ($flags -join ' ') }
+        if ($independent -and $test -in $conditionJobs) {
+            # Deliberate input paths are confined to independent fixtures.
+            $filter += ' ' + ($conditionFlags -join ' ')
+            if ($test -eq 'Zone4b') { $filter += ' -ellenPlatformCheck' }
+        } elseif (!$replay) { $filter += ' ' + ($flags -join ' ') }
         if ($RouteAssist -and $test -eq 'Journey') { $filter += ' -ellenRouteAssist' }
         if ($test -eq 'KeyFirst') { $filter += ' -ellenFirstKey' }
         if ($test -eq 'KeyReturn') { $filter += ' -ellenReturnKey' }
@@ -250,6 +274,7 @@ foreach ($test in $tests) {
     if ($Speed -and !$edit -and !$replay -and $test -ne 'Door') { $record.playbackSpeed = $Speed }
     if ($signed) {
         $record.seed = $seed
+        $record.journeyChecksRequired = $true
         $record.playbackSpeed = '1'
         $record.routeSha256 = (Get-FileHash -LiteralPath "$ProjectPath/Config/EllenQA/RouteSpec.json").Hash
         $record.models['best-9034.pt'] = (Get-FileHash -LiteralPath "$PSScriptRoot/../ReinforcementLearning/Final/best-9034.pt").Hash
@@ -319,10 +344,17 @@ foreach ($test in $tests) {
     } catch { $launchError = $_.Exception.Message }
     Complete-QAResult -Directory $directory -Record $record -LaunchError $launchError -CollectFailureEvidence
     Add-QARunToSummary $summary $record
-    $observed += @($record.cases | Where-Object { $_.classification -notin 'SETUP','NOT_RUN' } | ForEach-Object { $_.caseId })
+    $observed += @($record.cases | Where-Object { $_.source -eq 'FINAL_CHECK' -or $_.classification -notin 'SETUP','NOT_RUN' } | ForEach-Object { $_.caseId })
     Write-QAJson $summaryPath $summary
     $score = if ($null -eq $record.passed) { 'counts unavailable' } else { "$($record.passed)/$($expected.Count)" }
-    Write-Output "$test $($record.verdict)  $score  $directory"
+    if ($signed -and $summary.runs[-1].caseStatuses) {
+        $joint = $summary.runs[-1]
+        Write-Output "$test NUnit $($record.unityResult)  $score  $directory"
+        Write-Output "  TC Pass $($joint.casePassed)  Fail $($joint.caseFailed)  Incomplete $($joint.caseIncomplete)  Blocked $($joint.caseBlocked)"
+        foreach ($pair in $joint.caseStatuses.GetEnumerator()) {
+            Write-Output "  $($pair.Key) $($pair.Value)"
+        }
+    } else { Write-Output "$test $($record.verdict)  $score  $directory" }
     foreach ($caseResult in $record.cases) {
         if ($caseResult.result -eq 'Passed') { continue }
         $reason = ($caseResult.message.Trim() -split '\r?\n', 2)[0]
@@ -337,7 +369,7 @@ if ($EditorBatchId) {
     return
 }
 Complete-QABatch $summary $observed (@($planned).Count)
-Write-QAJson $summaryPath $summary
+$null = Write-QACompletedSummary $summaryPath $summary
 Write-Output "$Suite $($summary.verdict)  $summaryPath"
 if ($summary.verdict -eq 'ERROR') {
     throw "$Suite ERROR. Check setup, run.json issues and Editor.log. See $summaryPath"

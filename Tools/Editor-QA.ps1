@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)] [ValidateSet('Plan','Collect')] [string]$Action,
     [Parameter(Mandatory)] [ValidatePattern('^\d{8}-\d{6}-\d{3}-[a-f0-9]{6}$')] [string]$BatchId,
     [ValidateSet('All','EditMode','Unit','Door','Gameplay','Zone4Input','Respawn','Force','Death',
-                 'Box','Smoke','Music','Key1','AIStage','Retry','Zone4','Journey','Basic')]
+                 'Box','Smoke','Music','Key1','AIStage','Retry','Zone4','Journey','Conditions','Basic')]
     [string]$Suite = 'All',
     [string]$Stage,
     [ValidateSet('Any','First','Return')] [string]$KeyPath = 'Any',
@@ -26,7 +26,7 @@ if ($Action -eq 'Plan') {
     }
     # Match the launcher's ONNX defaults. Journey always uses the frozen
     # policy with no assists, and input replays keep their original timing.
-    if ($Suite -in 'All','AIStage','Zone4','Retry','Key1','Music','Smoke','Basic') {
+    if ($Suite -in 'AIStage','Zone4','Retry','Key1','Music','Smoke','Basic') {
         $options.Speed = $Speed
         if (!$NoAssist) {
             $options.Profile = 'Assisted'
@@ -89,12 +89,14 @@ foreach ($job in $plan.jobs) {
         Write-QAJson "$dir/run.json" $r
     }
     Add-QARunToSummary $summary $r
-    $observed += @($r.cases | Where-Object { $_.classification -notin 'SETUP','NOT_RUN' } | ForEach-Object { $_.caseId })
+    $observed += @($r.cases | Where-Object { $_.source -eq 'FINAL_CHECK' -or $_.classification -notin 'SETUP','NOT_RUN' } | ForEach-Object { $_.caseId })
     Write-Output "$name $($r.verdict) $($r.issues -join ', ')"
 }
 Complete-QABatch $summary $observed $plan.attempts
-Write-QAJson $summaryPath $summary
-$rows = @(& "$PSScriptRoot/Get-QACaseResults.ps1" -SummaryPath $summaryPath | Where-Object { $_.caseId -in $summary.plannedIds })
+$rows = @(Write-QACompletedSummary $summaryPath $summary)
+if (!$rows.Count) {
+    $rows = @(& "$PSScriptRoot/Get-QACaseResults.ps1" -SummaryPath $summaryPath | Where-Object { $_.caseId -in $summary.plannedIds })
+}
 $report = [ordered]@{
     batchId=$BatchId; suite=$summary.suite; verdict=$summary.verdict; cases=$rows
     pass=@($rows | Where-Object status -eq 'Pass').Count

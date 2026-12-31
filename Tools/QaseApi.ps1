@@ -288,7 +288,7 @@ function Send-QasePlan {
         if (!$runId) {
             $new = Invoke-QaseRequest $Client "run/$Project" @{
                 title=$Plan.title; include_all_cases=$false; cases=@($items.case_id); is_autotest=$true
-                description="Unity Test Framework · $($Plan.attempts)회 실행 · TC $($items.Count)건"
+                description="Unity Test Framework · $($Plan.nunit)회 실행 · TC $($items.Count)건"
             }
             $runId = [long]$new.id
             if ($runId -le 0) { throw 'API' }
@@ -337,7 +337,7 @@ function Send-QasePlan {
         Write-QaseReceipt $runPath $receipt
         [pscustomobject]@{
             project=$Project; run_id=$runId; total=$items.Count
-            passed=$Plan.passed; failed=$Plan.failed; blocked=$Plan.blocked; attachments=$fileCount
+            passed=$Plan.passed; failed=$Plan.failed; blocked=$Plan.blocked; attachments=$fileCount; skipped=$Plan.skipped
         }
     } finally { $lock.Dispose() }
 }

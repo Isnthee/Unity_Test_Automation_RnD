@@ -9,9 +9,9 @@ namespace EllenQA.EditorTools
 {
     public sealed class QaWindow : EditorWindow
     {
-        static readonly string[] Suites = {"All","Journey","Unit","EditMode","Door","Gameplay","Respawn",
+        static readonly string[] Suites = {"All","Journey","Conditions","Unit","EditMode","Door","Gameplay","Respawn",
             "Box","Smoke","Key1","Music","AIStage","Zone4","Zone4Input","Retry"};
-        static readonly string[] Labels = {"전체 테스트    57건","메인 시나리오    E2E-01","단위 테스트    8건",
+        static readonly string[] Labels = {"전체 테스트    57건","메인 시나리오 연동 테스트    9건","독립 기능 테스트    4건","단위 테스트    8건",
             "EditMode 전체    26건","보스방 입장 조건    PM-04","기능 테스트    PM-07 ~ 14",
             "강제 복귀 및 부활    PM-05","상자 조작    TC-BOX-001","Zone 1 이동    PM-01",
             "지역 이동과 열쇠 유지    PM-03","배경음악    PM-06","구간별 자동 플레이",
@@ -20,7 +20,7 @@ namespace EllenQA.EditorTools
         static readonly string[] Speeds={"0.5","1","2","4","Max"};
         [Serializable] sealed class Attempt
         {
-            public string test,status,message,classification;
+            public string test,status,message,classification,source,slot;
             [NonSerialized] public string evidenceFile;
         }
         [Serializable] sealed class Entry { public string caseId,status,fixture; public double seconds; public Attempt[] attempts; }
@@ -163,13 +163,15 @@ namespace EllenQA.EditorTools
                     string selected=Suites[suite];
                     if (selected=="AIStage") stage=EditorGUILayout.Popup("검증 항목",stage,
                         new[]{"전체 8건","첫 번째 열쇠 획득","무기 획득","기둥 파괴","전투와 두 번째 열쇠","상자와 압력판","사격 스위치","세 번째 열쇠","Zone 2 복귀"});
-                    if (new[]{"All","AIStage","Key1","Smoke","Music","Zone4","Retry"}.Contains(selected))
+                    if (new[]{"AIStage","Key1","Smoke","Music","Zone4","Retry"}.Contains(selected))
                     {
                         assist=EditorGUILayout.Toggle("구간별 조작 보조",assist);
                         speed=EditorGUILayout.Popup("구간별 재생 속도",speed,new[]{"0.5배","1배","2배","4배","최대"});
                     }
                     if (selected=="All" || selected=="Journey")
-                        EditorGUILayout.HelpBox("메인 시나리오    best-9034.pt   /   1배속   /   배경음악 켬   /   조작 보조 없음",MessageType.None);
+                        EditorGUILayout.HelpBox("메인 시나리오 1건과 연동 기능 8건을 한 판에서 확인\nbest-9034.pt   /   1배속   /   배경음악 켬   /   조작 보조 없음",MessageType.None);
+                    if (selected=="All" || selected=="Conditions")
+                        EditorGUILayout.HelpBox("독립 기능 4건   /   구간별 모델과 지정 입력으로 5회 실행\n열쇠 획득 경로 2종, 재방문 시 열쇠 획득, 이동 발판 탑승, 추락 후 재시도",MessageType.None);
                     if(selected=="Key1")
                         EditorGUILayout.HelpBox("첫 방문과 재방문에 열쇠를 얻는 두 조건을 각각 실행해요.",MessageType.None);
                     GUILayout.Space(5);
@@ -181,8 +183,9 @@ namespace EllenQA.EditorTools
                     if (s.plan!=null)
                     {
                         int completed=s.passed+s.failed;
+                        int total=s.plan.jobs.Sum(j=>j.tests.Length);
                         EditorGUI.ProgressBar(EditorGUILayout.GetControlRect(false,20),
-                            completed/(float)Math.Max(1,s.plan.attempts),completed+" / "+s.plan.attempts+"회");
+                            completed/(float)Math.Max(1,total),"Unity 테스트 "+completed+" / "+total+"회");
                         if(s.Current?.ids!=null && s.Current.ids.Length<5)
                             GUILayout.Label(string.Join("    ",s.Current.ids),EditorStyles.miniLabel);
                     }
@@ -209,11 +212,11 @@ namespace EllenQA.EditorTools
         static string QaseStatus(int code,string message,string project)
         {
             var receipt=Regex.Match(message,
-                @"(?m)^QASE_VERIFIED run_id=([1-9][0-9]*) total=([0-9]+) passed=([0-9]+) failed=([0-9]+) blocked=([0-9]+) project=([A-Z0-9]{2,10})(?: attachments=([0-9]+))?\r?$");
+                @"(?m)^QASE_VERIFIED run_id=([1-9][0-9]*) total=([0-9]+) passed=([0-9]+) failed=([0-9]+) blocked=([0-9]+) project=([A-Z0-9]{2,10})(?: attachments=([0-9]+))?(?: skipped=([0-9]+))?\r?$");
             var r=receipt.Groups;
             if(code==0 && receipt.Success && r[6].Value==project)
                 return "Qase 등록 확인   "+project+" · Test Run #"+r[1].Value+" · TC "+r[2].Value+"건"+
-                    (r[7].Success?" · 첨부 파일 "+r[7].Value+"개":"");
+                    (r[7].Success?" · 첨부 파일 "+r[7].Value+"개":"")+(r[8].Success?" · 미완료 "+r[8].Value+"건":"");
             string error=Regex.Match(message,@"\bQASE_ERROR ([A-Z_]+)\b").Groups[1].Value;
             switch(error)
             {
@@ -268,10 +271,13 @@ namespace EllenQA.EditorTools
                 {
                     GUILayout.Label(tc.caseId,GUILayout.Width(118));
                     GUILayout.Label(tc.status,GUILayout.Width(80));
-                    GUILayout.Label(tc.seconds.ToString("0.00")+"초",GUILayout.Width(60));
-                    GUILayout.Label(new GUIContent(tc.fixture?.Split('.').Last(),tc.fixture),EditorStyles.miniLabel);
+                    bool shared=tc.attempts!=null && tc.attempts.Any(a=>a.source=="FINAL_CHECK");
+                    GUILayout.Label(shared?"연동 검증":tc.seconds.ToString("0.00")+"초",GUILayout.Width(60));
+                    GUILayout.Label(new GUIContent(ResultTitle(tc),tc.fixture),EditorStyles.miniLabel);
                 }
                 if (tc.status=="Pass" || tc.attempts==null) continue;
+                if (tc.caseId=="PM-03" && tc.status=="Incomplete" && tc.attempts.Any(a=>a.status=="Pass"))
+                    GUILayout.Label("Key1 획득 경로 중 "+(tc.attempts[0].slot=="First"?"재방문":"첫 방문")+" 조건 미확인",EditorStyles.miniLabel);
                 foreach (var a in tc.attempts.Where(t=>t.status!="Pass"))
                 {
                     var line=(a.message??"").Trim().Split('\n')[0];
@@ -286,6 +292,27 @@ namespace EllenQA.EditorTools
                         GUILayout.Label(a.test+"   "+(line.Length==0 ? a.classification : line),EditorStyles.wordWrappedMiniLabel);
                     }
                 }
+            }
+        }
+
+        static string ResultTitle(Entry tc)
+        {
+            switch(tc.caseId)
+            {
+                case "E2E-01": return "메인 시나리오";
+                case "PM-01": return "Zone 2 첫 진입";
+                case "PM-02": return "Zone 4에서 Zone 2로 복귀";
+                case "PM-03": return "획득 경로별 열쇠 유지";
+                case "PM-06": return "배경음악 재생";
+                case "AI-01": return "지팡이와 총 획득";
+                case "AI-02": return "기둥 파괴 후 통과";
+                case "AI-03": return "몬스터 처치와 두 번째 열쇠 획득";
+                case "AI-04": return "재방문 시 첫 번째 열쇠 획득";
+                case "AI-05": return "상자와 압력판, 이동 발판 탑승";
+                case "AI-06": return "사격으로 문 열기";
+                case "AI-07": return "다리 스위치와 세 번째 열쇠 획득";
+                case "AI-08": return "추락 후 상자를 이용해 재시도";
+                default: return tc.fixture?.Split('.').Last();
             }
         }
     }

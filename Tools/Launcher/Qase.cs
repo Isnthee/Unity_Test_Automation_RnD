@@ -141,7 +141,7 @@ namespace UnityQA
                 case "CONFIG": return "Qase 설정에서 프로젝트 코드와 API 토큰을 다시 저장하세요.";
                 case "PROJECT_CHANGED": return "대상 프로젝트가 변경됐습니다. Qase 설정을 다시 확인하세요.";
                 case "INVALID_BATCH": return "테스트 결과가 누락됐거나 등록할 수 없는 실행입니다. 결과 폴더를 확인하세요.";
-                case "INCOMPLETE": return "등록 가능한 결과가 없습니다. PM-03은 두 열쇠 획득 경로를 포함한 전체 테스트에서 등록하세요.";
+                case "INCOMPLETE": return "등록 가능한 결과가 없습니다. PM-03 단독 실행은 첫 방문과 재방문 두 경로의 결과가 모두 필요합니다.";
                 case "AUTH": return "인증에 실패했습니다. Qase 설정에서 API 토큰을 교체하세요.";
                 case "FORBIDDEN": return "프로젝트 접근 및 테스트 케이스와 실행 결과 등록 권한을 확인하세요.";
                 case "NOT_FOUND": return "Qase 프로젝트 또는 실행 기록을 찾을 수 없습니다. 프로젝트 코드를 확인하세요.";
@@ -159,7 +159,7 @@ namespace UnityQA
         static Match QaseReceipt(string output)
         {
             return Regex.Match(output,
-                @"(?m)^QASE_VERIFIED run_id=([1-9][0-9]*) total=([0-9]+) passed=([0-9]+) failed=([0-9]+) blocked=([0-9]+) project=([A-Z0-9]{2,10})(?: attachments=([0-9]+))?\r?$");
+                @"(?m)^QASE_VERIFIED run_id=([1-9][0-9]*) total=([0-9]+) passed=([0-9]+) failed=([0-9]+) blocked=([0-9]+) project=([A-Z0-9]{2,10})(?: attachments=([0-9]+))?(?: skipped=([0-9]+))?\r?$");
         }
         async void PublishQase()
         {
@@ -169,10 +169,13 @@ namespace UnityQA
             if (account == null) { ConfigureQase(true); return; }
             var batchDirectory = dir;
             var project = account.project;
+            var report = Report.Read<Report>(Path.Combine(batchDirectory,"summary.json"));
+            bool shared = report != null && report.SharedJourney != null;
             string prompt = "Qase의 " + project + " 프로젝트에 다음 결과를 등록할까요?\n\n" +
                 selected.Title + "\n" + Path.GetFileName(batchDirectory) +
                 "\n\n없는 TC는 이름, 사전 조건, 절차 및 기대 결과를 포함해 생성합니다." +
                 "\n실행 결과, 소요 시간과 실패 내용을 전송합니다." +
+                (shared ? "\n연동 검증의 플레이 시간은 메인 시나리오에만 반영합니다. 미완료 항목은 Skipped로 등록합니다." : "") +
                 "\n실패한 회차마다 저장된 직전·실패 화면과 민감 정보를 가린 오류 로그를 첨부합니다.";
             if (MessageBox.Show(Window, prompt, "Qase 결과 등록", MessageBoxButton.YesNo,
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
@@ -201,6 +204,7 @@ namespace UnityQA
                 MessageBox.Show(Window, project + "  ·  Test Run #" + result[1].Value + "\n" +
                     "총 " + result[2].Value + "건   ·   Pass " + result[3].Value + "   ·   Fail " + result[4].Value +
                     "   ·   Blocked " + result[5].Value +
+                    (result[8].Success ? "   ·   Skipped " + result[8].Value : "") +
                     (result[7].Success ? "\n첨부 파일 " + result[7].Value + "개" : "") +
                     "\n\n‘Qase 열기’에서 상세 결과를 확인할 수 있습니다.", "Qase 결과 확인 완료");
             }

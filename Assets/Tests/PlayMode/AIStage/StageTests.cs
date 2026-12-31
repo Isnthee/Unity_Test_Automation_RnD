@@ -71,6 +71,7 @@ namespace EllenQA
                         break;
                     case "Zone4b":
                         Arrived("boxContact"); Arrived("onPad"); Effect("pressed"); Effect("liftMoved");
+                        if (LaunchArguments.Contains("-ellenPlatformCheck")) Arrived("neutralAboard");
                         Arrived("aboard"); Effect("carried");
                         Arrived("enemy1"); Arrived("kill1");
                         Arrived("bulletHit"); Effect("switchEvent"); Effect("switchChanged");

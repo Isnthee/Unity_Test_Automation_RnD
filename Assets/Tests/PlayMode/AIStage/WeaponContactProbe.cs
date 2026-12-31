@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using UnityEngine;
 
 namespace EllenQA
@@ -7,6 +6,7 @@ namespace EllenQA
     public sealed class WeaponContactProbe : MonoBehaviour
     {
         public Collider2D Target { private get; set; }
+        internal string LogPrefix { private get; set; } = "ELLEN_QA";
         public bool Touched { get; private set; }
         public float PlatformRise { get; private set; }
         Component controller, platform;
@@ -25,7 +25,8 @@ namespace EllenQA
         // Record supporting platform movement as context, independently of the pickup assertion.
         void FixedUpdate()
         {
-            if (!controller || !(bool)grounded.GetValue(controller)) return;
+            if (!controller) return;
+            if (!(bool)grounded.GetValue(controller)) { platform = null; return; }
             foreach (var hit in (Collider2D[])colliders.GetValue(controller))
             {
                 if (!hit) continue;
@@ -35,19 +36,19 @@ namespace EllenQA
                 {
                     platform = moving;
                     firstHeight = moving.transform.position.y;
-                    Debug.Log($"ELLEN_QA PLATFORM name={platform.name} firstContact={platform.transform.position}");
+                    Debug.Log($"{LogPrefix} PLATFORM name={platform.name} firstContact={platform.transform.position}");
                 }
                 PlatformRise = Mathf.Max(PlatformRise, moving.transform.position.y - firstHeight);
-                break;
+                return;
             }
+            platform = null;
         }
 
         void OnTriggerEnter2D(Collider2D other)
         {
             if (other != Target || Touched) return;
             Touched = true;
-            Debug.Log($"ELLEN_QA CONTACT pickup={other.name} frame={Time.frameCount} fixedTime={Time.fixedTime} player={transform.position}");
+            Debug.Log($"{LogPrefix} CONTACT pickup={other.name} frame={Time.frameCount} fixedTime={Time.fixedTime} player={transform.position}");
         }
     }
 }
-#endif

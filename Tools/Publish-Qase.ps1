@@ -34,7 +34,8 @@ try {
     try {
         $r = Send-QasePlan -Plan $plan -Project $ExpectedProject -Client $client -StateDir (Join-Path $directory 'receipts')
     } finally { $client.Dispose() }
-    Write-Output "QASE_VERIFIED run_id=$($r.run_id) total=$($r.total) passed=$($r.passed) failed=$($r.failed) blocked=$($r.blocked) project=$($r.project) attachments=$($r.attachments)"
+    $extra = if ($r.skipped) { " skipped=$($r.skipped)" } else { '' }
+    Write-Output "QASE_VERIFIED run_id=$($r.run_id) total=$($r.total) passed=$($r.passed) failed=$($r.failed) blocked=$($r.blocked) project=$($r.project) attachments=$($r.attachments)$extra"
 } catch {
     $message = $_.Exception.Message
     if ($message -cin 'CONFIG','PROJECT_CHANGED','INCOMPLETE','INVALID_BATCH','AUTH','FORBIDDEN','NOT_FOUND',

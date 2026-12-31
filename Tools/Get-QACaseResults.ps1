@@ -5,6 +5,7 @@ param(
     [ValidateSet('Final','Legacy')] [string] $JourneyModel = 'Final'
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'JourneyChecks.ps1')
 # Use the stream overload even in preview mode. In Windows PowerShell 5.1
 # Get-FileHash -LiteralPath can return nothing under an inherited -WhatIf.
 function Get-QAInputHash([string]$FilePath) {
@@ -14,6 +15,9 @@ function Get-QAInputHash([string]$FilePath) {
 }
 $catalog = Get-Content -LiteralPath "$PSScriptRoot/../Config/CaseCatalog.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $results = @{}
+$shared = @{}
+$conditionIds = @(Get-QAConditionIds)
+$splitReports = $false
 $skippedJourneys = 0
 $finalFixture = 'EllenQA.FinalJourneyTests.OriginalRoute_9034'
 $legacyFixture = 'EllenQA.OriginalSceneTests.OriginalRoute_All16Stages'
@@ -27,7 +31,17 @@ foreach ($file in $SummaryPath) {
         throw 'Cannot combine sample data and actual Unity results.'
     }
     $sampleBatch = [bool]$batch.synthetic
-    if ($batch.verdict -notin 'PASS','FAIL','ERROR','DEMO_VERIFIED') { throw "Incomplete batch $file" }
+    $oldShared = $batch.journeyChecks.Count -eq 12
+    if ($batch.journeyChecks) {
+        $idsForRun = @(if ($oldShared) { Get-QALegacyJourneyCheckIds } else { Get-QAJourneyCheckIds })
+        if (Compare-Object $idsForRun $batch.journeyChecks -CaseSensitive) { throw "Unrecognized linked tests $file" }
+        if (!$oldShared) { $splitReports = $true }
+    }
+    if ($batch.independentCases) {
+        if (Compare-Object $conditionIds $batch.independentCases -CaseSensitive) { throw "Unrecognized independent tests $file" }
+        $splitReports = $true
+    }
+    if ($batch.verdict -notin 'PASS','FAIL','INCOMPLETE','ERROR','DEMO_VERIFIED') { throw "Incomplete batch $file" }
     if ($batch.suite -in 'Demo','Fault','Recovery') { throw 'Fault injection / recovery experiments require separate reporting.' }
     $root = Split-Path -Parent (Get-Item -LiteralPath $file).FullName
     foreach ($entry in $batch.runs) {
@@ -43,6 +57,14 @@ foreach ($file in $SummaryPath) {
         $doc = [xml]::new()
         $doc.XmlResolver = $null
         if ($r.xmlSha256) { $doc.Load($xml) }
+        if ($batch.independentCases -and $r.test -ceq 'Zone4b' -and $r.verdict -eq 'PASS') {
+            $trace = Join-Path (Split-Path -Parent $path) 'trace.jsonl'
+            if ($r.arguments -notmatch '(?:^|\s)-ellenPlatformCheck(?:\s|$)' -or !$r.neutralTraceSha256 -or
+                (Get-QAInputHash $trace) -ne $r.neutralTraceSha256) { throw "Missing or changed AI-05 trace $path" }
+            Assert-QANeutralRide $trace ([string]$doc.SelectSingleNode('//test-case/output').InnerText)
+        }
+        if ($r.journeyChecksRequired -and ($r.expectedCases.'E2E-01' -cne $finalFixture -or
+                @($r.expectedCases.PSObject.Properties.Name).Count -ne 1)) { throw "Invalid shared fixture $path" }
         foreach ($id in $r.expectedCases.PSObject.Properties.Name) {
             if ($id -like 'DG-*') { continue }
             # Select the model BEFORE comparing run timestamps. A later ONNX
@@ -112,8 +134,51 @@ foreach ($file in $SummaryPath) {
                 }
                 $results[$id][$slot] = @{status=$status;time=$stamp;attempt=$attempt}
             }
+            if ($id -ceq 'E2E-01' -and $r.journeyChecksRequired -and $r.verdict -in 'PASS','FAIL') {
+                if ($status -eq 'Blocked' -or !$r.xmlSha256 -or !$batch.journeyChecks -or
+                    $r.journeyChecks.Count -ne $idsForRun.Count -or $r.cases.Count -ne (1+$idsForRun.Count)) {
+                    throw "Missing or invalid shared run $path"
+                }
+                # Re-evaluate the hash-checked observer output, not a copied
+                # status or the overall NUnit result. Preserve one duration.
+                $log = Join-Path (Split-Path -Parent $path) 'Editor.log'
+                foreach ($check in (Read-QAJourneyChecks $log -LegacyShared:$oldShared)) {
+                    $cid = $check.caseId
+                    $derived = ConvertTo-QAJourneyCase $check
+                    $raw = @($r.journeyChecks | Where-Object caseId -CEQ $cid)
+                    $saved = @($r.cases | Where-Object caseId -CEQ $cid)
+                    if ($raw.Count -ne 1 -or $saved.Count -ne 1 -or
+                        ($raw[0] | ConvertTo-Json -Depth 5 -Compress) -cne ($check | ConvertTo-Json -Depth 5 -Compress) -or
+                        $saved[0].source -cne 'FINAL_CHECK' -or $saved[0].test -cne $cid -or
+                        $saved[0].classification -cne $derived.classification -or $saved[0].result -cne $derived.result -or
+                        $saved[0].message -cne $derived.message -or ($cid -eq 'PM-03' -and $check.keyPath -cne $r.keyPath)) {
+                        throw "Changed shared result $cid in $path"
+                    }
+                    $state = Get-QAJourneyStatus $derived
+                    $pathSlot = if ($cid -ne 'PM-03') { 'case' } elseif ($check.keyPath) { $check.keyPath } else { 'Unknown' }
+                    if (!$shared[$cid]) { $shared[$cid] = @{} }
+                    $prior = $shared[$cid][$pathSlot]
+                    # A non-occurrence does not invalidate a previous real
+                    # observation of the same condition in the selected runs.
+                    if ($prior -and $prior.status -ne 'Incomplete' -and
+                        ($state -eq 'Incomplete' -or $prior.time -ge $stamp)) { continue }
+                    if ($prior -and $state -eq 'Incomplete' -and $prior.time -ge $stamp) { continue }
+                    $attempt = [pscustomobject]@{
+                        test=$r.test; source='FINAL_CHECK'; status=$state; classification=$derived.classification
+                        message=$derived.message; seconds=0.0; runId=$r.runId; slot=$pathSlot
+                    }
+                    $shared[$cid][$pathSlot] = @{ status=$state; time=$stamp; attempt=$attempt }
+                }
+            }
         }
     }
+}
+# A historical observation never substitutes for an independent input path.
+if ($splitReports) { foreach ($id in $conditionIds) { $shared.Remove($id) } }
+# Never use standalone ONNX fixtures for the linked tests.
+foreach ($cid in $shared.Keys) { $results[$cid] = $shared[$cid] }
+if ($shared['PM-03'].Count -gt 1 -and $shared['PM-03'].Unknown.status -eq 'Incomplete') {
+    $shared['PM-03'].Remove('Unknown')
 }
 if ($skippedJourneys) {
     Write-Warning "E2E-01: selected $JourneyModel. Excluded $skippedJourneys run(s) of the other model."
@@ -124,7 +189,7 @@ function Get-QAVerdict([string]$id) {
     $states = @($part.Values | ForEach-Object { $_.status })
     if ($states -contains 'Fail') { return 'Fail' }
     if ($states -contains 'Blocked') { return 'Blocked' }
-    if (!$states.Count) { return 'Incomplete' }
+    if (!$states.Count -or $states -contains 'Incomplete') { return 'Incomplete' }
     if ($id -eq 'PM-03' -and (!$part.First -or !$part.Return)) { return 'Incomplete' }
     if ($id -eq 'TC-BOX-001' -and $states.Count -lt 3) { return 'Incomplete' }
     return 'Pass'
@@ -136,7 +201,8 @@ foreach ($id in $ids) {
         $seconds += $part[$slot].attempt.seconds
         $part[$slot].attempt
     })
-    $fixture = if ($id -ceq 'E2E-01' -and $JourneyModel -eq 'Legacy') { $legacyFixture } else { $catalog.$id }
+    $fixture = if ($shared[$id]) { $id }
+        elseif ($id -ceq 'E2E-01' -and $JourneyModel -eq 'Legacy') { $legacyFixture } else { $catalog.$id }
     [pscustomobject]@{
         caseId=$id; status=(Get-QAVerdict $id); seconds=$seconds
         attempts=$attempts; fixture=$fixture

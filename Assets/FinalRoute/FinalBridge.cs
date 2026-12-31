@@ -74,6 +74,8 @@ public sealed class FinalBridge : MonoBehaviour {
     int previousFps, previousVSync;
     UnityEngine.Random.State previousRandom;
     readonly System.Diagnostics.Stopwatch wall=new System.Diagnostics.Stopwatch();
+    double firstReadyTime = -1;
+    int firstReadyFrame;
     readonly System.Collections.Generic.List<int> scenes=new System.Collections.Generic.List<int>();
     readonly System.Collections.Generic.List<string> history=new System.Collections.Generic.List<string>(16);
     int observedHp,observedItems;
@@ -217,7 +219,16 @@ public sealed class FinalBridge : MonoBehaviour {
             journey.restored && scenes.Count==6 && zone==2 && forced+deaths==resumed;
         int done=success?1:deadline?2:journey.failure!=null?3:confirmed?4:0;
         if(done==0 && step>0 && ticks-last<interval)return;
-        if(step==0 && ticks<2)return;
+        // Scene activation can take the entire original observation window.
+        // Count only frames with the player and input ready. Keep time running,
+        // independent of whether the music is actually playing or audible.
+        if(step==0 && !deadline){
+            if(firstReadyTime<0){
+                firstReadyTime=wall.Elapsed.TotalSeconds;
+                firstReadyFrame=Time.frameCount;
+            }
+            if(ticks<2 || Time.frameCount-firstReadyFrame<5 || wall.Elapsed.TotalSeconds-firstReadyTime<0.25)return;
+        }
         int gap=ticks-last;
         if(step>0)maxGap=Math.Max(maxGap,gap);
         if((bits&2)!=0){

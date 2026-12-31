@@ -12,7 +12,7 @@ using UnityEngine.TestRunner;
 namespace EllenQA
 {
     // PlayMode only. Keep the last completed render and two spaced samples on
-    // the GPU. No desktop capture, extra camera render or PNG work on a pass.
+    // the GPU. The hidden player uses the original camera offscreen.
     internal static class FailureCapture
     {
         sealed class Frame
@@ -23,7 +23,8 @@ namespace EllenQA
             internal string scene;
             internal void Copy(RenderTargetIdentifier source, CommandBuffer cmd, Camera camera, double now)
             {
-                int w=camera.pixelWidth, h=camera.pixelHeight;
+                int w=Application.isBatchMode ? 800 : camera.pixelWidth;
+                int h=Application.isBatchMode ? 600 : camera.pixelHeight;
                 if (image && (image.width!=w || image.height!=h)) Release();
                 if (!image)
                     image=RenderTexture.GetTemporary(w,h,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);
@@ -67,6 +68,7 @@ namespace EllenQA
         static Camera sourceCamera;
         static bool frozen;
         static int freezeFrame;
+        static double lastHiddenSample;
 
         static string JobFolder()
         {
@@ -140,12 +142,54 @@ namespace EllenQA
             catch (Exception e) { problem=e.Message; }
         }
 
+        // -batchmode has no regular screen pass. Keep spaced renders of the
+        // same game camera, without another camera or a desktop screenshot.
+        internal static void SampleHiddenPlayer(bool force=false)
+        {
+            if (!Application.isBatchMode || current==null || frozen) return;
+            double now=Time.realtimeSinceStartupAsDouble;
+            if (!force && now-lastHiddenSample<.25) return;
+            lastHiddenSample=now;
+            var camera=Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+            if (!camera || !camera.isActiveAndEnabled || camera.cameraType!=CameraType.Game) return;
+            var image=RenderTexture.GetTemporary(800,600,24,RenderTextureFormat.ARGB32);
+            try
+            {
+                var request=new RenderPipeline.StandardRequest{destination=image};
+                RenderPipeline.SubmitRenderRequest(camera,request);
+                // The normal capture hook is skipped for offscreen cameras.
+                if (last.number==Time.frameCount) return;
+                using (var cmd = new CommandBuffer())
+                {
+                    last.Copy(image,cmd,camera,now);
+                    if (sample.number<0 || now-sample.time>=.25)
+                    {
+                        var slot=older; older=sample; sample=slot;
+                        sample.Copy(image,cmd,camera,now);
+                    }
+                    Graphics.ExecuteCommandBuffer(cmd);
+                }
+            }
+            catch (Exception e) { problem=e.Message; }
+            finally { RenderTexture.ReleaseTemporary(image); }
+        }
+
         // Freeze before fixture cleanup changes the scene or removes input.
         internal static void Freeze()
         {
             if (frozen || current==null) return;
             frozen=true;
             freezeFrame=Time.frameCount;
+        }
+
+        // A functional check can fail while the main run continues. Keep the
+        // camera rolling for the next check and for the main NUnit result.
+        internal static void Checkpoint(string id)
+        {
+            if (current==null || !Regex.IsMatch(id,@"^(AI|PM)-[0-9]{2}$")) return;
+            SampleHiddenPlayer(true);
+            try { SaveFrames(Path.Combine(Path.GetDirectoryName(folder),id),id,Time.frameCount); }
+            catch (Exception e) { Debug.LogWarning("QA checkpoint capture: "+e.Message); }
         }
 
         internal static void End(string test,bool failed)
@@ -155,6 +199,14 @@ namespace EllenQA
             {
                 Freeze();
                 if (!failed) return;
+                SaveFrames(folder,test,freezeFrame);
+            }
+            catch (Exception e) { Debug.LogWarning("QA failure capture: "+e.Message); }
+            finally { Reset(); }
+        }
+
+        static void SaveFrames(string folder,string test,int freezeFrame)
+        {
                 Directory.CreateDirectory(folder);
                 if (errors.Count>0)
                     File.WriteAllLines(Path.Combine(folder,"runtime.log"),errors);
@@ -166,9 +218,6 @@ namespace EllenQA
                 if (before.number>=0 && before.number<last.number)
                     before.Save(Path.Combine(folder,"before.png"),info);
                 File.WriteAllText(Path.Combine(folder,"capture.txt"),info.ToString());
-            }
-            catch (Exception e) { Debug.LogWarning("QA failure capture: "+e.Message); }
-            finally { Reset(); }
         }
 
         internal static void Reset()
@@ -179,6 +228,7 @@ namespace EllenQA
             sourceCamera=null;
             last.Release(); sample.Release(); older.Release();
             folder=current=problem=null;
+            lastHiddenSample=0;
             frozen=false;
             errors.Clear();
         }

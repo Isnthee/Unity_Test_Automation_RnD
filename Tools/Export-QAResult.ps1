@@ -7,6 +7,7 @@ param(
     [ValidateSet('Final','Legacy')] [string] $JourneyModel = 'Final'
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/JourneyChecks.ps1"
 # Windows PowerShell 5.1 can bind -File parameters before PSScriptRoot is set.
 if (!$PSBoundParameters.ContainsKey('Template')) { $Template = Join-Path $PSScriptRoot '../Docs/TestCases.xlsx' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -16,11 +17,15 @@ if ([IO.Path]::GetExtension($target) -ne '.xlsx' -or (Test-Path -LiteralPath $ta
     throw 'Choose a NEW .xlsx output filename. Existing files are never overwritten.'
 }
 $rows = @(& "$PSScriptRoot/Get-QACaseResults.ps1" -SummaryPath $SummaryPath -JourneyModel $JourneyModel)
+$oldShared = $split = $false
 $editorOnly = $JourneyModel -eq 'Final' -and $SummaryPath.Count -gt 0
 foreach ($src in $SummaryPath) {
     $summary = Get-Content -LiteralPath $src -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($summary.journeyChecks.Count -eq 12) { $oldShared = $true }
+    if ($summary.journeyChecks.Count -eq 8 -or $summary.independentCases) { $split = $true }
     if ($summary.executionMode -ne 'UnityEditor') { $editorOnly = $false }
 }
+$oldShared = $oldShared -and !$split -and $JourneyModel -eq 'Final'
 # Get-QACaseResults has verified that all inputs have the same origin.
 $sampleOnly = [bool]$summary.synthetic
 $statuses = @{}
@@ -101,6 +106,7 @@ try {
                 C39='.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Journey -LegacyJourney'
                 B44='최종 모델 별도 측정'
                 C47='이전 모델 비교용 / 배속 및 조작 보조 설정은 해당 실행의 summary.json에서 확인'
+                C48='이전 모델 전체 테스트는 Unity 테스트 60회 / 열쇠 획득 2회와 상자 밀기 3회는 각각 1건으로 집계'
                 C50='.\Tools\Run-QA.ps1 -ProjectPath $project -Suite All -LegacyJourney -Profile Assisted -RepeatActions -ShotAssist -StochasticRecovery -FixedTime -MonitorMusic'
             }
             Set-QAReportLabels $progress @{B2='2D Game Kit PROGRESS  ·  이전 모델 비교용'}
@@ -108,10 +114,39 @@ try {
             Set-QAReportLabels $plan @{
                 B2='2D Game Kit QA PLAN  ·  Unity Editor'
                 C13='Unity에서 Tools → QA Automation 선택 / 저장소의 Docs/SetupGuide.md 참고'
-                C39='Tools → QA Automation → 메인 시나리오 → 테스트 실행'
+                C39='Tools → QA Automation → 메인 시나리오 연동 테스트 → 테스트 실행'
                 C50='Tools → QA Automation → 전체 테스트 → 테스트 실행'
             }
             Set-QAReportLabels $progress @{B2='2D Game Kit PROGRESS  ·  Unity Editor'}
+        }
+        if (!$oldShared -and !$split -and $JourneyModel -eq 'Final') {
+            Set-QAReportLabels $plan @{
+                C7='기능별 단독 실행 기록과 메인 시나리오 기록을 개별 집계'
+                C48='전체 테스트의 실행 횟수는 해당 실행의 summary.json 참고 / 메인 시나리오 반복 측정은 별도 집계'
+            }
+        }
+        if ($split -and $editorOnly) {
+            $labels = @{}
+            foreach ($n in (28,29,31,32,33,34,37,38,39)) {
+                $labels["C$n"]='Tools → QA Automation → 메인 시나리오 연동 테스트 → 테스트 실행'
+            }
+            foreach ($n in (30,35,36,52)) {
+                $labels["C$n"]='Tools → QA Automation → 독립 기능 테스트 → 테스트 실행'
+            }
+            Set-QAReportLabels $plan $labels
+        }
+        if ($oldShared) {
+            $sharedCommand = if ($editorOnly) { 'Tools → QA Automation → 메인 시나리오 + 자동 플레이 → 테스트 실행' }
+                else { '.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Journey' }
+            $labels = @{
+                C7='메인 시나리오 1건과 주요 기능 12건을 best-9034.pt 한 판에서 함께 확인'
+                C46='최종 모델에 조작 보조 없음 / 개별 구간 재현용 ONNX 별도 실행 가능'
+                C47='1배속, 배경음악 켬 / 실행 시간은 메인 시나리오에 한 번만 반영'
+                C48='전체 57건은 Unity 테스트 47회에 동시 검증 12건 포함 / 상자 밀기 3회는 한 건으로 집계'
+            }
+            foreach ($n in (28..39 + 52)) { $labels["C$n"]=$sharedCommand }
+            if (!$editorOnly) { $labels.C50='.\Tools\Run-QA.ps1 -ProjectPath $project -Suite All' }
+            Set-QAReportLabels $plan $labels
         }
         if ($sampleOnly) {
             Set-QASampleTitle $plan
@@ -134,7 +169,16 @@ try {
             } elseif ($i -eq 6 -and $editorOnly) {
                 Set-QAReportLabels $sheet @{
                     B2='메인 시나리오 테스트  ·  Unity Editor'
-                    E13="사진 01  Zone1 우주선 앞에서 새로 시작`nHP 5, 보유 아이템 없음`nTools → QA Automation → 메인 시나리오 선택`n모델 best-9034.pt, 1배속, 배경음악 켬"
+                    E13="사진 01  Zone1 우주선 앞에서 새로 시작`nHP 5, 보유 아이템 없음`nTools → QA Automation → 메인 시나리오 연동 테스트 선택`n모델 best-9034.pt, 1배속, 배경음악 켬"
+                }
+            }
+            if ($oldShared -and $i -eq 5) {
+                $caseText = Get-QAJourneyCaseText
+                Set-QAReportLabels $sheet @{
+                    E5="1. Zone1부터 최종 모델로 연속 진행 / 각 항목의 사진은 확인 위치 참고용`n2. 메인 시나리오와 별개로 기능별 결과 확인 / 시작 위치 지정 및 아이템 지급 없음`n3. Key1 첫 방문·재방문 두 경로 중 한쪽만 확인한 경우 PM-03은 Incomplete`n4. 낙하 등 필요한 상황이 발생하지 않은 경우 해당 항목 Incomplete"
+                    E20=$caseText.'AI-04'.preconditions
+                    F22=$caseText.'AI-06'.action
+                    M24="강화학습 모델"
                 }
             }
             if ($sampleOnly) { Set-QASampleTitle $sheet }

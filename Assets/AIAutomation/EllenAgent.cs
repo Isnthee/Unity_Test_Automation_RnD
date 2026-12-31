@@ -610,6 +610,15 @@ namespace Gamekit2D
                 ChainStep();
                 return;
             }
+            if (EllenRun.RideTarget && S.label == "Zone4b" && EllenRun.WaitOnPlatform(m_Controller))
+            {
+                EllenRun.Keys(0, false, false, false, false);
+                EllenRun.Trace?.Record(S, m_ChainSteps, m_Character, m_Inventory, m_Controller.IsGrounded,
+                    move, jumpAction, weapon, 0, false, false, false, false, replay: "PlatformNeutral");
+                AdvanceWaypoints();
+                ChainStep();
+                return;
+            }
             // Baseline forwards held actions. Drop is the game's Down + Jump chord.
             var options = EllenRun.Options;
             if (options.ShotAssist)

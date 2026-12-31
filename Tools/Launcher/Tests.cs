@@ -11,7 +11,7 @@ namespace UnityQA
     {
         public string Suite, Title, Description, Count, Extra, CaseId;
         public bool Model, Play;
-        public bool Audio { get { return Suite == "Music" || Suite == "All"; } }
+        public bool Audio { get { return Suite == "Music"; } }
 
         Preset(string suite, string title, string count, string description, bool model=false, string extra="", string id="")
         {
@@ -57,10 +57,11 @@ namespace UnityQA
 
         public static readonly Preset[][] Groups = {
             new[] {
-                new Preset("Journey", "메인 시나리오  ·  best-9034.pt", "16구간", "Zone 1 → 2 → 3 → 2 → 4 → 2 보스방 입구   ·   1배속, 배경음악 켬, 조작 보조 없음"),
+                new Preset("Journey", "메인 시나리오  ·  best-9034.pt", "9건", "메인 시나리오 1건과 연동 기능 8건을 한 판에서 확인. 1배속, 배경음악 켬, 조작 보조 없음"),
                 new Preset("Journey", "이전 모델  ·  구간별 ONNX", "16구간", "이전 모델 비교용   ·   배속 및 조작 보조 선택 가능", true, " -LegacyJourney")
             },
-            new[] {new Preset("All", "전체 테스트", "57건", "총 60회 실행. 메인 시나리오는 best-9034.pt로 1배속, 배경음악 켬, 조작 보조 없이 실행합니다.", true)},
+            new[] {new Preset("All", "전체 테스트", "57건", "단위·기능·환경 검증 44건, 독립 기능 4건, 메인 시나리오 연동 9건. 메인 시나리오는 best-9034.pt로 1배속, 배경음악 켬, 조작 보조 없이 1회 실행")},
+            new[] {new Preset("Conditions", "독립 기능 테스트", "4건", "구간별 모델과 지정 입력으로 열쇠 획득 경로 2종, 재방문 시 열쇠 획득, 이동 발판 탑승, 추락 후 재시도를 각각 확인. 1배속, 총 5회 실행")},
             new[] {new Preset("Unit", "단위 테스트", "8건", "인벤토리와 피해·회복 로직을 EditMode에서 확인합니다. 게임 화면은 열리지 않습니다.")},
             new[] {
                 new Preset("Gameplay", "피격 · 회복 · 무기 · 복귀 · 문과 스위치", "8건", "가상 키보드로 캐릭터를 조작해 게임 내 반응을 확인합니다."),
@@ -89,14 +90,24 @@ namespace UnityQA
         };
     }
 
-    // The runner writes several Unity results for some TCs. Counts below are attempts.
+    // A single Unity result can cover several TCs. The legacy reports count Unity attempts only.
     public class Report
     {
         public string suite, verdict, playbackSpeed, journeyModel;
         public bool routeAssist;
         public string[] plannedIds;
         public Part[] runs;
-        public class Part { public string report, keyPath; public int? passed, failed, recoveries, resumed; }
+        // Split suites store the final per-TC outcome at batch level. PM-03 and
+        // TC-BOX-001 each have multiple attempts but only one status.
+        public Dictionary<string,string> caseStatuses;
+        static readonly string[] ConditionIds = {"PM-03","AI-04","AI-05","AI-08"};
+        static readonly string[] JourneyIds = {"E2E-01","PM-01","PM-02","PM-06","AI-01","AI-02","AI-03","AI-06","AI-07"};
+        public class Part
+        {
+            public string report, keyPath;
+            public int? passed, failed, recoveries, resumed;
+            public Dictionary<string,string> caseStatuses;
+        }
         public class Detail { public Item[] cases; public string routeResult; public int stages; }
         public class Item { public string caseId, message, result; }
         const string FinalModel = "best-9034.pt";
@@ -129,12 +140,23 @@ namespace UnityQA
         public bool Matches(Preset p, string[] allCaseIds)
         {
             if (suite != p.Suite || !Finished || runs == null) return false;
+            if (suite=="Conditions" && !SameIds(plannedIds,ConditionIds)) return false;
+            if (caseStatuses!=null && CanExport && (suite=="Conditions" || suite=="Journey" || suite=="All"))
+            {
+                if (!SameIds(plannedIds,caseStatuses.Keys.ToArray())) return false;
+                if (suite!="Conditions")
+                {
+                    var shared=SharedJourney;
+                    if (shared==null || !SameIds(shared.caseStatuses.Keys.ToArray(),JourneyIds)
+                        || JourneyIds.Any(id=>!caseStatuses.ContainsKey(id) || shared.caseStatuses[id]!=caseStatuses[id]))
+                        return false;
+                    if (suite=="Journey" && !SameIds(plannedIds,JourneyIds)) return false;
+                }
+            }
             if (p.Suite == "All")
             {
                 // Compare the full, unique TC set. Older batches can have the same name or size.
-                return journeyModel == FinalModel && allCaseIds != null && plannedIds != null
-                    && plannedIds.Length == allCaseIds.Length
-                    && new HashSet<string>(allCaseIds, StringComparer.Ordinal).SetEquals(plannedIds);
+                return journeyModel == FinalModel && SameIds(plannedIds,allCaseIds);
             }
             // The legacy runner omits journeyModel. Unknown model names are not legacy results.
             if (p.Suite == "Journey") return p.LegacyJourney ? String.IsNullOrEmpty(journeyModel) : journeyModel == FinalModel;
@@ -143,7 +165,21 @@ namespace UnityQA
                 && p.Extra.EndsWith(" " + runs[0].keyPath, StringComparison.OrdinalIgnoreCase);
             return true;
         }
-        public bool Finished { get { return verdict == "PASS" || verdict == "FAIL" || verdict == "ERROR"; } }
+        static bool SameIds(string[] actual,string[] expected)
+        {
+            return actual!=null && expected!=null && actual.Length==expected.Length
+                && new HashSet<string>(expected,StringComparer.Ordinal).SetEquals(actual);
+        }
+        public bool CanExport { get { return verdict == "PASS" || verdict == "FAIL" || verdict == "INCOMPLETE"; } }
+        public bool Finished { get { return CanExport || verdict == "ERROR"; } }
+        public Part SharedJourney
+        {
+            get
+            {
+                return runs == null || journeyModel != FinalModel ? null :
+                    runs.FirstOrDefault(x => x.report == "Journey/run.json" && x.caseStatuses != null);
+            }
+        }
         public static T Read<T>(string path) where T:class
         {
             try { return new JavaScriptSerializer().Deserialize<T>(File.ReadAllText(path)); }
@@ -164,9 +200,115 @@ namespace UnityQA
             if (journey==null || !journey.recoveries.HasValue || !journey.resumed.HasValue) return "";
             return "  ·  복귀·부활 "+journey.recoveries+"회  ·  조작 재개 "+journey.resumed+"회";
         }
+        public string JourneyDetails()
+        {
+            var part = SharedJourney;
+            if (caseStatuses!=null && (suite=="Conditions" || part!=null))
+            {
+                var groups=new List<string>();
+                if (part!=null) groups.Add("메인 시나리오 연동 테스트\n"+DetailLines(JourneyIds));
+                if (suite!="Journey") groups.Add("독립 기능 테스트\n"+DetailLines(ConditionIds));
+                return String.Join("\n\n",groups);
+            }
+            if (part == null) return "";
+            var lines = part.caseStatuses.OrderBy(p=>p.Key).Select(p=>p.Key+"   "+p.Value+"   "+CheckTitle(p.Key));
+            string key = part.keyPath == "First" ? "첫 방문" : part.keyPath == "Return" ? "재방문" : "";
+            string note = key != "" && part.caseStatuses.ContainsKey("PM-03") && part.caseStatuses["PM-03"]=="Incomplete"
+                ? "\nPM-03  ·  이번 플레이는 "+key+" 경로만 확인" : "";
+            return String.Join("\n", lines) + note;
+        }
+        string DetailLines(string[] ids)
+        {
+            return String.Join("\n",ids.Where(caseStatuses.ContainsKey)
+                .Select(id=>id+"   "+caseStatuses[id]+"   "+CheckTitle(id)));
+        }
+        static string CheckTitle(string id)
+        {
+            switch (id)
+            {
+                case "E2E-01": return "메인 시나리오";
+                case "PM-01": return "첫 지역 이동";
+                case "PM-03": return "Zone 4 진입 후 열쇠 유지";
+                case "PM-06": return "지역 이동 전후 배경음악";
+                case "AI-08": return "추락 후 상자로 재시도";
+                default:
+                    var preset = Preset.Groups.SelectMany(g=>g).FirstOrDefault(p=>p.CaseId==id);
+                    return preset == null ? "" : preset.Title;
+            }
+        }
+        // Older batches had all twelve checks attached to the same play.
+        string DescribeShared(Part journey, string dir)
+        {
+            var states = journey.caseStatuses;
+            string e2e;
+            if (!states.TryGetValue("E2E-01", out e2e) || states.Count != 13)
+                return "메인 시나리오 및 주요 기능 13건의 결과를 확인하세요.";
+            int passed = states.Values.Count(s=>s=="Pass"), failed = states.Values.Count(s=>s=="Fail");
+            int blocked = states.Values.Count(s=>s=="Blocked"), incomplete = states.Values.Count(s=>s=="Incomplete");
+            var pending = new List<string>();
+            // All has three attempts for TC-BOX-001. Count a single TC and retain any failure.
+            int boxes = 0, failedBoxes = 0;
+            foreach (Part part in runs)
+            {
+                if (part == journey) continue; // E2E-01 is already in caseStatuses.
+                if (Regex.IsMatch(part.report ?? "", @"^Box\d+/run\.json$"))
+                {
+                    boxes += part.passed.GetValueOrDefault() + part.failed.GetValueOrDefault();
+                    failedBoxes += part.failed.GetValueOrDefault();
+                }
+                else
+                {
+                    passed += part.passed.GetValueOrDefault();
+                    failed += part.failed.GetValueOrDefault();
+                    if (part.failed > 0 && Regex.IsMatch(part.report ?? "", @"^[\w-]+/run\.json$"))
+                    {
+                        var detail = Read<Detail>(Path.Combine(dir,part.report));
+                        if (detail != null && detail.cases != null)
+                            pending.AddRange(detail.cases.Where(c=>c.result=="Failed").Select(c=>c.caseId+" Fail"));
+                    }
+                }
+            }
+            if (failedBoxes > 0) { failed++; pending.Add("TC-BOX-001 Fail"); }
+            else if (boxes >= 3) passed++;
+            else if (suite=="All") incomplete++;
+            int total = passed + failed + blocked + incomplete;
+            if (total != (suite=="All" ? 57 : 13))
+                return "TC별 집계와 실행 항목 수가 다릅니다. 결과 폴더에서 실행 기록을 확인하세요.";
+            pending.AddRange(states.Where(p=>p.Value!="Pass" && p.Key!="E2E-01").OrderBy(p=>p.Key)
+                .Select(p=>p.Key+" "+p.Value));
+            return StatusText(dir,passed,failed,blocked,incomplete,e2e,pending);
+        }
+        string DescribeSplit(string dir)
+        {
+            int passed = caseStatuses.Values.Count(s=>s=="Pass"), failed = caseStatuses.Values.Count(s=>s=="Fail");
+            int blocked = caseStatuses.Values.Count(s=>s=="Blocked"), incomplete = caseStatuses.Values.Count(s=>s=="Incomplete");
+            if (passed+failed+blocked+incomplete != (suite=="All" ? 57 : suite=="Conditions" ? 4 : 9))
+                return "TC별 집계와 실행 항목 수가 다릅니다. 결과 폴더에서 실행 기록을 확인하세요.";
+            string e2e;
+            caseStatuses.TryGetValue("E2E-01",out e2e);
+            var pending = caseStatuses.Where(p=>p.Value!="Pass" && p.Key!="E2E-01").OrderBy(p=>p.Key)
+                .Select(p=>p.Key+" "+p.Value);
+            return StatusText(dir,passed,failed,blocked,incomplete,e2e,pending);
+        }
+        string StatusText(string dir,int passed,int failed,int blocked,int incomplete,string e2e,IEnumerable<string> pending)
+        {
+            int total=passed+failed+blocked+incomplete;
+            string counts = "TC "+total+"건  ·  Pass "+passed+"  ·  Fail "+failed
+                + (blocked>0 ? "  ·  Blocked "+blocked : "") + (incomplete>0 ? "  ·  Incomplete "+incomplete : "");
+            string route = suite=="Conditions" ? "열쇠 획득 두 경로 포함  ·  "+runs.Length+"회 실행" : "메인 시나리오 "+e2e;
+            if (e2e=="Fail")
+            {
+                var detail = Read<Detail>(Path.Combine(dir, "Journey", "run.json"));
+                if (detail!=null) route += "  ·  "+detail.stages+"/16구간"+(detail.routeResult=="timeout" ? " 시간 초과" : "");
+            }
+            return counts+"\n"+route+RecoveryNote()+(pending.Any() ? "\n"+String.Join("  ·  ",pending) : "");
+        }
         public string Describe(string dir)
         {
             if (verdict == "ERROR") return "실행 환경 또는 결과 수집 오류입니다. 결과 폴더의 run.json과 Editor.log를 확인하세요.";
+            var journey = SharedJourney;
+            if (caseStatuses!=null && (suite=="Conditions" || journey!=null)) return DescribeSplit(dir);
+            if (journey != null) return DescribeShared(journey,dir);
             string resume = RecoveryNote();
             if (suite == "Journey" && verdict == "PASS") return "16개 구간 완료  ·  보스방 입구 도착"+resume;
             string note = "";
