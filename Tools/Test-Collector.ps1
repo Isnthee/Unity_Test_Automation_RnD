@@ -369,4 +369,59 @@ Set-Content -LiteralPath $trace -Value $samples[0..8] -Encoding UTF8
 try { Assert-QANeutralRide $trace $text; throw 'Accepted partial neutral window' }
 catch { if ($_.Exception.Message -notlike 'Expected 32 neutral actions*') { throw } }
 Write-Output 'OK IndependentRideShort'
+
+# Plan with no model folders, Python, RouteSpec or StageStarts on disk.
+# -EditorBatchId writes jobs only. Do not launch a Unity process here.
+$project = Join-Path $root 'KeyboardProject'
+foreach ($rel in 'ProjectSettings','Assets/Tests/EditMode','Assets/Tests/PlayMode','Config/EllenQA') {
+    $null = New-Item -ItemType Directory -Path "$project/$rel"
+}
+foreach ($rel in 'ProjectSettings/ProjectVersion.txt','Assets/Tests/EditMode/EllenQA.EditMode.asmdef','Assets/Tests/PlayMode/GameViewSetup.cs') {
+    Set-Content -LiteralPath "$project/$rel" -Value 'sample'
+}
+Copy-Item -LiteralPath "$PSScriptRoot/../Config/CaseCatalog.json" -Destination "$project/Config/EllenQA"
+$keyboardSuites = @(
+    @{Suite='Conditions'}, @{Suite='Key1'}, @{Suite='Retry'},
+    @{Suite='AIStage'; Stage='Zone2b'}, @{Suite='AIStage'; Stage='Zone4b'}
+)
+foreach ($option in $keyboardSuites) {
+    $key = '20000101-000000-000-' + [Guid]::NewGuid().ToString('N').Substring(0,6)
+    $null = & "$PSScriptRoot/Editor-QA.ps1" -Action Plan -ProjectPath $project -BatchId $key @option
+    $dir = "$project/TestResults/$key"
+    $plan = Get-Content "$dir/editor-plan.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expectedJobs = if ($option.Suite -eq 'Conditions') { 'Zone4b,Zone2b,Retry,KeyFirst,KeyReturn' }
+        elseif ($option.Suite -eq 'Key1') { 'KeyFirst,KeyReturn' }
+        elseif ($option.Suite -eq 'AIStage') { $option.Stage } else { 'Retry' }
+    if (($plan.jobs.name -join ',') -cne $expectedJobs) { throw "Wrong keyboard jobs $expectedJobs" }
+    foreach ($job in $plan.jobs) {
+        $rec = Get-Content "$dir/$($job.name)/run.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($job.edit -or $job.journey -or @($rec.models.PSObject.Properties).Count -or
+            $job.args -cnotcontains '-ellenConditions' -or $rec.arguments -match 'Assist|Speed|Stochastic|RepeatActions|FixedTime') {
+            throw "Model or assist in keyboard plan for $($job.name)"
+        }
+    }
+}
+Write-Output 'OK KeyboardPlanning'
+$rec = @{runId='sample/Zone2b'; arguments='-ellenConditions'; models=[ordered]@{}}
+$log = 'ELLEN_QA CONFIG profile=Replay model=none assists=off captureDeltaTime=0' + [Environment]::NewLine +
+    'ELLEN_QA GAMEPLAY id=AI-04 completed=True actions=1 models=0'
+$sample = '{"caseId":"AI-04","runId":"sample/Zone2b","model":"","source":"Approach","guide":""}'
+Set-Content -LiteralPath $trace -Value $sample -Encoding UTF8
+Assert-QAKeyboardCondition $rec 'AI-04' $trace $log
+Assert-QAKeyboardCondition ($rec | ConvertTo-Json | ConvertFrom-Json) 'AI-04' $trace $log
+foreach ($bad in 'Assist','Model','Trace','Missing') {
+    $probe = $rec.Clone()
+    $badLog = $log
+    $inputLine = $sample
+    switch ($bad) {
+        'Assist' { $probe.arguments += ' -ellenShotAssist' }
+        'Model' { $probe.models = @{'test.onnx'='hash'} }
+        'Trace' { $inputLine = $sample.Replace('Approach','Policy') }
+        'Missing' { $badLog = $log.Replace('models=0','models=1') }
+    }
+    Set-Content -LiteralPath $trace -Value $inputLine -Encoding UTF8
+    try { Assert-QAKeyboardCondition $probe 'AI-04' $trace $badLog; throw "Accepted wrong keyboard evidence $bad" }
+    catch { if ($_.Exception.Message -notmatch '^Invalid keyboard condition|^Unexpected input sample') { throw } }
+}
+Write-Output 'OK KeyboardEvidence'
 Write-Output "Synthetic reports: $root"

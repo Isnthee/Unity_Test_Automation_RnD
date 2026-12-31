@@ -155,6 +155,10 @@ namespace EllenQA.EditorTools
             return Path.GetFullPath(Path.Combine(repo,file));
         }
 
+        internal static bool UsesStageModel(string suite, string stage) =>
+            suite=="Smoke" || suite=="Music" || suite=="Basic" ||
+            (suite=="AIStage" && stage!="Zone2b" && stage!="Zone4b");
+
         internal static void Begin(string repo, string python, string suite, string stage,
                                    bool assists, string speed, bool cli=false)
         {
@@ -183,7 +187,7 @@ namespace EllenQA.EditorTools
                 Set("plan");
                 var p=PlanArgs("Plan");
                 if (!string.IsNullOrEmpty(stage)) p.AddRange(new[]{"-Stage",stage});
-                if (suite!="Journey" && suite!="All" && suite!="Conditions")
+                if (UsesStageModel(suite,stage))
                 {
                     if (!assists) p.Add("-NoAssist");
                     p.AddRange(new[]{"-Speed",speed});

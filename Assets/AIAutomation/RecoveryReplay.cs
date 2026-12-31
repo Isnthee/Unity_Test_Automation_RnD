@@ -54,7 +54,7 @@ namespace Gamekit2D
             {
                 EllenRun.Keys(x, false, jump, false, false);
                 EllenRun.Trace?.Record(EllenStage.Route[11], n++, p, inv, cc.IsGrounded, -1, -1, -1,
-                    x, false, jump, false, false, false, phase);
+                    x, false, jump, false, false, phase);
             }
 
             if (mode == "Frame")

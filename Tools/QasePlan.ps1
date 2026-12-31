@@ -47,7 +47,15 @@ function Get-QaseComment($Row, $Batch) {
     $lines = @("TC $($Row.caseId) / $($Batch.batchId)")
     if ($Batch.executionMode -ceq 'UnityEditor') { $lines += 'Unity Editor · Tools → QA Automation' }
     if ($Row.caseId -ceq 'E2E-01') { $lines += 'best-9034.pt · 1배속 · 배경음악 켬 · 조작 보조 없음' }
-    if ($Row.caseId -cin $Batch.independentCases) {
+    if ($Batch.conditionInput -ceq 'Keyboard' -and $Row.caseId -cin (Get-QAConditionIds)) {
+        $condition = switch ($Row.caseId) {
+            'PM-03' { 'Zone 2 → 3 → 2 → 4 · 열쇠 직접 획득 · Zone 3에서 지팡이, 총, Key2 지급' }
+            'AI-04' { 'Zone 2 귀환 지점에 배치 · 지팡이, 총, Key2 지급 후 Key1 습득 및 유지' }
+            'AI-05' { '상자로 압력판 작동 후 발판에 탑승해 모든 키를 놓고 동반 이동 확인' }
+            'AI-08' { 'Zone 4 입구에서 사격으로 문 개방 후 상자 이동, 추락, 복귀 및 재시도' }
+        }
+        $lines += "독립 기능 테스트 · Unity PlayMode · 가상 키보드 · 1배속 · $condition"
+    } elseif ($Row.caseId -cin $Batch.independentCases) {
         $condition = switch ($Row.caseId) {
             'PM-03' { 'Key1 첫 방문 획득과 재방문 획득 각각 실행' }
             'AI-04' { 'Zone 2 재방문 조건으로 시작 · 지팡이, 총, Key2 지급' }

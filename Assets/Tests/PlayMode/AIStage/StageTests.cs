@@ -12,7 +12,18 @@ namespace EllenQA
     {
         [UnityTest, Category("AIStage_Zone3c")] public IEnumerator Zone3c_Columns() => Stage("Zone3c");
         [UnityTest, Category("AIStage_Zone3d")] public IEnumerator Zone3d_CombatAndKey2() => Stage("Zone3d");
-        [UnityTest, Category("AIStage_Zone4b")] public IEnumerator Zone4b_BoxAndPad() => Stage("Zone4b");
+        [UnityTest, Category("AIStage_Zone4b")] public IEnumerator Zone4b_BoxAndPad()
+        {
+            Action<bool,string> check = (ok, reason) => Assert.IsTrue(ok, reason);
+            Invoke("BeginPlatform");
+            yield return UnityEngine.SceneManagement.SceneManager.LoadSceneAsync("Assets/2DGamekit/Scenes/Zone4.unity");
+            yield return null;
+            Assert.IsTrue(Read<bool>("Active") && Time.timeScale == 1 && Time.captureDeltaTime == 0, "SETUP Zone4");
+            yield return (IEnumerator)Kit("PlatformCondition").GetMethod("Run").Invoke(null, new object[]{check});
+            Assert.IsTrue(Read<bool>("Active"), "Unexpected termination " + Read<string>("Result"));
+            CollectionAssert.IsEmpty(Read<string[]>("SelectedModels"));
+            Debug.Log($"ELLEN_QA GAMEPLAY id=AI-05 completed=True actions={Read<int>("Actions")} models=0");
+        }
         [UnityTest, Category("AIStage_Zone4c")] public IEnumerator Zone4c_Hazards() => Stage("Zone4c");
         [UnityTest, Category("AIStage_Zone4f")] public IEnumerator Zone4f_SwitchAndDoor() => Stage("Zone4f");
         [UnityTest, Category("AIStage_Zone4g")] public IEnumerator Zone4g_Key3() => Stage("Zone4g");
@@ -68,14 +79,6 @@ namespace EllenQA
                             Effect("BridgeSwitch1"); Effect("BridgeSwitch2");
                         }
                         Arrived("pickupContact"); Effect("pickedUp");
-                        break;
-                    case "Zone4b":
-                        Arrived("boxContact"); Arrived("onPad"); Effect("pressed"); Effect("liftMoved");
-                        if (LaunchArguments.Contains("-ellenPlatformCheck")) Arrived("neutralAboard");
-                        Arrived("aboard"); Effect("carried");
-                        Arrived("enemy1"); Arrived("kill1");
-                        Arrived("bulletHit"); Effect("switchEvent"); Effect("switchChanged");
-                        Effect("opened"); Arrived("through");
                         break;
                     case "Zone4f":
                         Arrived("bulletHit"); Effect("switchEvent"); Effect("switchChanged"); Effect("opened"); Arrived("through");

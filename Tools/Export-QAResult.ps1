@@ -28,6 +28,9 @@ foreach ($src in $SummaryPath) {
 $split = $split -and $JourneyModel -eq 'Final'
 $oldShared = $oldShared -and !$split -and $JourneyModel -eq 'Final'
 $playIds = @('E2E-01') + @(Get-QALegacyJourneyCheckIds)
+$conditionAttempts = @($rows | Where-Object { $_.caseId -in (Get-QAConditionIds) } | ForEach-Object attempts)
+$keyboard = @($conditionAttempts | Where-Object source -ceq 'Keyboard').Count -gt 0
+$oldConditions = !$keyboard -and $conditionAttempts.Count -gt 0 -and !$oldShared
 $standalone = $JourneyModel -eq 'Legacy' -or (!$split -and !$oldShared -and
     @($rows | Where-Object { $_.attempts.Count -and $_.caseId -in $playIds }).Count -gt 0)
 # Get-QACaseResults has verified that all inputs have the same origin.
@@ -141,7 +144,7 @@ function Set-QAPlaybackLabels([xml]$Sheet, [int]$Index) {
                 E13="사진 01  Zone1 우주선 앞에서 새로 시작`nHP 5, 보유 아이템 없음`nTools → QA Automation → 메인 시나리오 연동 테스트 선택`n모델 best-9034.pt, 1배속, 배경음악 켬"
             }
         }
-    } elseif ($Index -eq 6 -and ($standalone -or $oldShared)) {
+    } elseif ($Index -eq 6 -and ($standalone -or $oldShared) -and !$keyboard) {
         $labels = @{
             B2='조건별 개별 실행'
             E5="1. 각 항목의 실행 기록을 별도 집계 / 미실행 항목은 Incomplete`n2. 01번은 Key1 첫 방문과 재방문 경로가 모두 필요`n3. 03번은 발판 동반 이동을 확인한 단독 실행 기록"
@@ -179,6 +182,15 @@ try {
         if ($standalone) { Set-QASeparatePlan $plan $progress }
         elseif (!$split -and !$oldShared) {
             Set-QAReportLabels $plan @{C17='테스트별 run.json에서 caseId와 result 확인 / 반복 항목은 엑셀의 TC별 결과 확인'}
+        }
+        if ($oldConditions) {
+            Set-QAReportLabels $plan @{C46='이전 실행 기록 / 독립 기능 테스트의 구간별 모델과 조작 보조 옵션은 각 run.json 참고'}
+            if ($split) {
+                Set-QAReportLabels $plan @{ C7='이전 실행 기록 / 메인 시나리오 연동 9건은 최종 모델, 독립 기능 4건은 구간별 모델로 실행' }
+            }
+        } elseif ($standalone -and $keyboard) {
+            Set-QAReportLabels $plan @{C46='독립 기능 테스트는 가상 키보드로 진행 / 구간별 모델과 조작 보조 사용 없음'}
+            Set-QAReportLabels $progress @{B24='독립 기능 테스트'}
         }
         if ($JourneyModel -eq 'Legacy') {
             # Keep the submitted template intact. Label every visible comparison
@@ -249,6 +261,19 @@ try {
                 }
             }
             Set-QAPlaybackLabels $sheet $i
+            if ($i -eq 6 -and $oldConditions) {
+                $labels = @{
+                    E13="사진 03~04  Zone1에서 두 번 출발`n① Zone2 첫 방문에 Key1 습득`n② 첫 방문에 건너뛴 후 재방문 시 습득"
+                    F13="1. Zone3에서 지팡이, 총, Key2 습득 후 Zone2 재진입`n2. Key1 미보유 시 열쇠 습득 후 좌측 출구로 이동`n3. Zone4 진입 후 조작 가능한 시점에 이동 전후 보유 아이템 비교"
+                    E16="Zone4 입구에서 시작, HP 5`n지팡이, 총, Key1, Key2 지급`n상자를 밀어 떨어뜨린 후 지정된 키 입력으로 전환"
+                    M13='모델 및 키 입력'; M14='강화학습 모델'; M16='모델 및 키 입력'
+                }
+                if ($split) {
+                    $labels.E5="1. 이전 실행 기록 / 구간별 모델과 지정 입력으로 5회 실행`n2. 열쇠 유지 검사는 첫 방문과 재방문 두 경로 모두 통과해야 Pass`n3. 발판 탑승 후 모든 키를 놓고 동반 이동 확인"
+                    $labels.M15='모델 및 키 입력'
+                }
+                Set-QAReportLabels $sheet $labels
+            }
             if ($sampleOnly) { Set-QASampleTitle $sheet }
             $counts = @{Pass=0;Fail=0;Blocked=0;Incomplete=0;'N/A'=0}
             $n = 0

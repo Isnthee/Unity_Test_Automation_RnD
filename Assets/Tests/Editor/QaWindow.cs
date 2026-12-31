@@ -14,7 +14,7 @@ namespace EllenQA.EditorTools
         static readonly string[] Labels = {"전체 테스트    57건","메인 시나리오 연동 테스트    9건","독립 기능 테스트    4건","단위 테스트    8건",
             "EditMode 전체    26건","보스방 입장 조건    PM-04","기능 테스트    PM-07 ~ 14",
             "강제 복귀 및 부활    PM-05","상자 조작    TC-BOX-001","Zone 1 이동    PM-01",
-            "지역 이동과 열쇠 유지    PM-03","배경음악    PM-06","구간별 자동 플레이",
+            "지역 이동과 열쇠 유지    PM-03","배경음악    PM-06","구간별 단독 실행",
             "Zone 4 추가 검증    4건","Zone 4 기능    PM-15 ~ 17","추락 후 재시도    AI-08"};
         static readonly string[] Stages={"","Zone2b","Zone3b","Zone3c","Zone3d","Zone4b","Zone4f","Zone4g","Zone4h"};
         static readonly string[] Speeds={"0.5","1","2","4","Max"};
@@ -163,7 +163,7 @@ namespace EllenQA.EditorTools
                     string selected=Suites[suite];
                     if (selected=="AIStage") stage=EditorGUILayout.Popup("검증 항목",stage,
                         new[]{"전체 8건","첫 번째 열쇠 획득","무기 획득","기둥 파괴","전투와 두 번째 열쇠","상자와 압력판","사격 스위치","세 번째 열쇠","Zone 2 복귀"});
-                    if (new[]{"AIStage","Key1","Smoke","Music","Zone4","Retry"}.Contains(selected))
+                    if (QaRunner.UsesStageModel(selected, selected=="AIStage" ? Stages[stage] : ""))
                     {
                         assist=EditorGUILayout.Toggle("구간별 조작 보조",assist);
                         speed=EditorGUILayout.Popup("구간별 재생 속도",speed,new[]{"0.5배","1배","2배","4배","최대"});
@@ -171,9 +171,9 @@ namespace EllenQA.EditorTools
                     if (selected=="All" || selected=="Journey")
                         EditorGUILayout.HelpBox("메인 시나리오 1건과 연동 기능 8건을 한 판에서 확인\nbest-9034.pt   /   1배속   /   배경음악 켬   /   조작 보조 없음",MessageType.None);
                     if (selected=="All" || selected=="Conditions")
-                        EditorGUILayout.HelpBox("독립 기능 4건   /   구간별 모델과 지정 입력으로 5회 실행\n열쇠 획득 경로 2종, 재방문 시 열쇠 획득, 이동 발판 탑승, 추락 후 재시도",MessageType.None);
+                        EditorGUILayout.HelpBox("독립 기능 4건   /   가상 키보드로 1배속, 총 5회 실행\n열쇠 유지 경로 2종, 재방문 시 열쇠 획득, 이동 발판 탑승, 추락 후 재시도",MessageType.None);
                     if(selected=="Key1")
-                        EditorGUILayout.HelpBox("첫 방문과 재방문에 열쇠를 얻는 두 조건을 각각 실행해요.",MessageType.None);
+                        EditorGUILayout.HelpBox("가상 키보드로 열쇠 획득 경로 2종을 각각 실행",MessageType.None);
                     GUILayout.Space(5);
                     if (GUILayout.Button("테스트 실행",GUILayout.Height(32))) RunSelection();
                 }

@@ -10,8 +10,36 @@ function Get-QALegacyJourneyCheckIds {
     'PM-01','PM-02','PM-03','PM-06','AI-01','AI-02','AI-03','AI-04','AI-05','AI-06','AI-07','AI-08'
 }
 
-# AI-05: the model may move the character onto the platform. Only the
-# keyboard-free interval can establish that the platform carried the rider.
+# Reject a condition that silently fell back to a policy, even if its NUnit assertion passed.
+function Assert-QAKeyboardCondition($Record,[string]$CaseId,[string]$TracePath,[string]$OutputText) {
+    if ($CaseId -cnotin (Get-QAConditionIds) -or $Record.arguments -cnotmatch '(?:^|\s)-ellenConditions(?:\s|$)' -or
+        $Record.arguments -match '(?:^|\s)-ellen(Assisted|RouteAssist|ShotAssist|StochasticRecovery|RepeatActions|FixedTime|Speed)\b' -or
+        ($Record.models -is [Collections.IDictionary] -and $Record.models.Count) -or
+        ($Record.models -is [pscustomobject] -and @($Record.models.PSObject.Properties).Count) -or
+        $OutputText -cnotmatch 'ELLEN_QA CONFIG profile=Replay model=none assists=off ' -or
+        $OutputText -match 'ELLEN_QA (SELECT|ASSIST) ' -or
+        $OutputText -cnotmatch "ELLEN_QA GAMEPLAY id=$CaseId completed=True actions=[1-9]\d* models=0\b") {
+        throw "Invalid keyboard condition $CaseId"
+    }
+    if ($CaseId -ceq 'PM-03') {
+        $path = if ($Record.arguments -cmatch '(?:^|\s)-ellenFirstKey(?:\s|$)') { 'First' } else { 'Return' }
+        if (!$OutputText.Contains("ELLEN_QA PATH key=Key1 acquired=$path ") -or
+            !$OutputText.Contains('ELLEN_QA KEY1 before=Staff,Gun,Key1,Key2 restored=Staff,Gun,Key1,Key2 injected=False checked=Staff,Gun,Key1,Key2')) {
+            throw "Missing PM-03 inventory evidence for $path"
+        }
+    }
+    $samples = [IO.File]::ReadAllLines($TracePath)
+    if (!$samples.Count) { throw "Missing input samples for $CaseId" }
+    foreach ($line in $samples) {
+        $sample = $line | ConvertFrom-Json -ErrorAction Stop
+        if ($sample.caseId -cne $CaseId -or $sample.runId -cne $Record.runId -or
+            $sample.model -cne '' -or $sample.guide -or !$sample.source -or $sample.source -in 'Policy','RouteAssist') {
+            throw "Unexpected input sample for $CaseId"
+        }
+    }
+}
+
+# AI-05: only the keyboard-free interval can establish that the platform carried the rider.
 function Assert-QANeutralRide([string]$TracePath,[string]$OutputText) {
     $events = [regex]::Matches($OutputText,'ELLEN_QA HANDOFF [^\r\n]*?phase=(neutral_ride|after_ride) action=(\d+)')
     $aboard = $OutputText.IndexOf('ELLEN_QA OBS neutralAboard ',[StringComparison]::Ordinal)

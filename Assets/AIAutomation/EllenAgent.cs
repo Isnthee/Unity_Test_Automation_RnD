@@ -610,15 +610,6 @@ namespace Gamekit2D
                 ChainStep();
                 return;
             }
-            if (EllenRun.RideTarget && S.label == "Zone4b" && EllenRun.WaitOnPlatform(m_Controller))
-            {
-                EllenRun.Keys(0, false, false, false, false);
-                EllenRun.Trace?.Record(S, m_ChainSteps, m_Character, m_Inventory, m_Controller.IsGrounded,
-                    move, jumpAction, weapon, 0, false, false, false, false, replay: "PlatformNeutral");
-                AdvanceWaypoints();
-                ChainStep();
-                return;
-            }
             // Baseline forwards held actions. Drop is the game's Down + Jump chord.
             var options = EllenRun.Options;
             if (options.ShotAssist)
@@ -641,19 +632,10 @@ namespace Gamekit2D
                 melee = attack && m_AttackSteps % 4 == 0;
                 m_AttackSteps = attack ? m_AttackSteps + 1 : 0;
             }
-            // Explicit PM-03 branch. Only the outgoing keyboard state changes.
-            float x = transform.position.x;
-            bool scripted = options.FirstKey && S.label == "Zone2" && x >= 19.2f && x < 26f;
-            if (scripted)
-            {
-                horizontal = 1f;
-                drop = crouch = melee = gun = false;
-                pressJump = x >= 22.6f && x < 23.35f;
-            }
-            EllenRun.Keys(horizontal, drop || crouch, pressJump, melee, gun, m_Controller.IsGrounded && !scripted);
+            EllenRun.Keys(horizontal, drop || crouch, pressJump, melee, gun, m_Controller.IsGrounded);
             if (m_LogResumeInput) RecordResumeInput(move, jumpAction, weapon);
             EllenRun.Trace?.Record(S, m_ChainSteps, m_Character, m_Inventory, m_Controller.IsGrounded,
-                move, jumpAction, weapon, horizontal, drop || crouch, pressJump, melee, gun, scripted, guide: guide);
+                move, jumpAction, weapon, horizontal, drop || crouch, pressJump, melee, gun, guide: guide);
             int raw = move | (jumpAction << 2) | (weapon << 4);
             int keys = ((int)horizontal + 1) | ((drop || crouch) ? 4 : 0) | (pressJump ? 8 : 0)
                 | (melee ? 16 : 0) | (gun ? 32 : 0);

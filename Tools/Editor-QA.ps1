@@ -26,7 +26,7 @@ if ($Action -eq 'Plan') {
     }
     # Match the launcher's ONNX defaults. Journey always uses the frozen
     # policy with no assists, and input replays keep their original timing.
-    if ($Suite -in 'AIStage','Zone4','Retry','Key1','Music','Smoke','Basic') {
+    if ($Suite -in 'Music','Smoke','Basic' -or ($Suite -eq 'AIStage' -and $Stage -notin 'Zone2b','Zone4b')) {
         $options.Speed = $Speed
         if (!$NoAssist) {
             $options.Profile = 'Assisted'

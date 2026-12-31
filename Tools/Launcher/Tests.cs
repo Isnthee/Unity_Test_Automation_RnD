@@ -52,7 +52,7 @@ namespace UnityQA
 
         static Preset Stage(string stage, string id, string title, string desc)
         {
-            return new Preset("AIStage", title, id, desc, true, " -Stage " + stage, id);
+            return new Preset("AIStage", title, id, desc, id!="AI-04" && id!="AI-05", " -Stage " + stage, id);
         }
 
         public static readonly Preset[][] Groups = {
@@ -61,7 +61,7 @@ namespace UnityQA
                 new Preset("Journey", "이전 모델  ·  구간별 ONNX", "16구간", "이전 모델 비교용   ·   배속 및 조작 보조 선택 가능", true, " -LegacyJourney")
             },
             new[] {new Preset("All", "전체 테스트", "57건", "단위·기능·환경 검증 44건, 독립 기능 4건, 메인 시나리오 연동 9건. 메인 시나리오는 best-9034.pt로 1배속, 배경음악 켬, 조작 보조 없이 1회 실행")},
-            new[] {new Preset("Conditions", "독립 기능 테스트", "4건", "구간별 모델과 지정 입력으로 열쇠 획득 경로 2종, 재방문 시 열쇠 획득, 이동 발판 탑승, 추락 후 재시도를 각각 확인. 1배속, 총 5회 실행")},
+            new[] {new Preset("Conditions", "독립 기능 테스트", "4건", "Unity PlayMode에서 가상 키보드로 열쇠 유지 경로 2종, 재방문 시 열쇠 획득, 이동 발판 탑승, 추락 후 재시도를 각각 확인. 1배속, 총 5회 실행")},
             new[] {new Preset("Unit", "단위 테스트", "8건", "인벤토리와 피해·회복 로직을 EditMode에서 확인합니다. 게임 화면은 열리지 않습니다.")},
             new[] {
                 new Preset("Gameplay", "피격 · 회복 · 무기 · 복귀 · 문과 스위치", "8건", "가상 키보드로 캐릭터를 조작해 게임 내 반응을 확인합니다."),
@@ -73,19 +73,19 @@ namespace UnityQA
             new[] {
                 new Preset("Smoke", "Zone 1 → Zone 2  ·  첫 지역 이동", "PM-01", "Zone 1에서 우측 입력과 이동, HP 5로 Zone 1 완료 후 Zone 2 진입 여부 확인", true),
                 new Preset("Music", "Zone 1 → Zone 2  ·  배경 음악", "PM-06", "지역 전환 시 배경 음악 재생 신호를 확인합니다.", true),
-                new Preset("Key1", "Zone 2  ·  첫 방문에 획득한 열쇠 유지", "PM-03", "첫 방문 획득 경로만 확인. 두 경로를 함께 검증하려면 독립 기능 테스트 선택", true," -KeyPath First"),
-                new Preset("Key1", "Zone 2  ·  재방문에 획득한 열쇠 유지", "PM-03", "재방문 획득 경로만 확인. 두 경로를 함께 검증하려면 독립 기능 테스트 선택", true," -KeyPath Return"),
+                new Preset("Key1", "Zone 2  ·  첫 방문에 획득한 열쇠 유지", "PM-03", "첫 방문 획득 경로만 확인. 두 경로를 함께 검증하려면 독립 기능 테스트 선택", false," -KeyPath First"),
+                new Preset("Key1", "Zone 2  ·  재방문에 획득한 열쇠 유지", "PM-03", "재방문 획득 경로만 확인. 두 경로를 함께 검증하려면 독립 기능 테스트 선택", false," -KeyPath Return"),
                 Stage("Zone2b","AI-04","Zone 2  ·  재방문 시 열쇠 획득","이미 보유한 열쇠를 유지한 채 놓친 열쇠를 습득하는지 확인합니다."),
                 Stage("Zone3b","AI-01","Zone 3  ·  지팡이와 총 획득","발판 이동 후 무기 2종의 획득 여부를 확인합니다."),
                 Stage("Zone3c","AI-02","Zone 3  ·  기둥 파괴 후 통과","기둥 파괴 후 통로를 실제로 지나가는지 확인합니다."),
                 Stage("Zone3d","AI-03","Zone 3  ·  몬스터 처치 및 열쇠 획득","몬스터 처치와 열쇠 획득을 각각 확인합니다."),
-                Stage("Zone4b","AI-05","Zone 4  ·  상자와 압력판, 이동 발판","발판 탑승 후에도 모델이 조작. 키를 놓아도 발판과 함께 이동하는지 확인하려면 독립 기능 테스트 선택"),
+                Stage("Zone4b","AI-05","Zone 4  ·  상자와 압력판, 이동 발판","상자로 압력판을 누르고 발판 탑승 후 모든 키를 놓아도 캐릭터가 발판과 함께 이동하는지 확인"),
                 Stage("Zone4f","AI-06","Zone 4  ·  사격으로 문 열기","스위치 적중과 문 통과를 확인합니다."),
                 Stage("Zone4g","AI-07","Zone 4  ·  마지막 열쇠 획득","다리 스위치 작동 후 열쇠 3개를 모두 보유하는지 확인합니다."),
-                new Preset("Retry","Zone 4  ·  추락 후 상자를 이용해 재시도","AI-08","상자를 밀 때까지 모델이 조작하고 추락과 재시도는 지정한 입력으로 진행합니다.",true),
+                new Preset("Retry","Zone 4  ·  추락 후 상자를 이용해 재시도","AI-08","가상 키보드로 상자를 밀고 추락 후 복귀해 같은 상자로 건널 수 있는지 확인"),
                 Stage("Zone4h","PM-02","Zone 4 → Zone 2  ·  마지막 지역 이동","Zone 2 복귀 후 보유 아이템과 진행 상태를 확인합니다.")
             },
-            new[] {new Preset("Zone4","Zone 4 추가 검증","4건","피격 직후 추락, 이동 발판 초기화와 재탑승, 상자 이동 후 재시도를 확인합니다. 조작 보조는 자동 플레이 1건에만 적용됩니다.",true)},
+            new[] {new Preset("Zone4","Zone 4 추가 검증","4건","가상 키보드로 피격 직후 추락, 이동 발판 초기화와 재탑승, 상자 이동 후 재시도 확인")},
             new[] {new Preset("EditMode","테스트 환경 및 코드","26건","테스트 환경과 자동화 코드 검증 18건에 단위 테스트 8건을 포함합니다. 게임 화면은 열리지 않습니다.")}
         };
     }
@@ -93,7 +93,7 @@ namespace UnityQA
     // A single Unity result can cover several TCs. The legacy reports count Unity attempts only.
     public class Report
     {
-        public string suite, verdict, playbackSpeed, journeyModel;
+        public string suite, verdict, playbackSpeed, journeyModel, conditionInput;
         public bool routeAssist;
         public string[] plannedIds;
         public Part[] runs;

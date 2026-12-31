@@ -33,6 +33,9 @@ $inputs = @(foreach ($file in $SummaryPath) {
     [pscustomobject]@{path=$file; batch=$batch; split=([bool]$batch.independentCases -or $batch.journeyChecks.Count -eq $linkedIds.Count)}
 })
 $splitReports = $JourneyModel -eq 'Final' -and $inputs.split -contains $true
+$keyboardScope = @($inputs | Where-Object {
+    $_.batch.conditionInput -ceq 'Keyboard' -and [bool]$_.batch.independentCases -eq $splitReports
+}).Count -gt 0
 $skipped = @{}
 foreach ($report in $inputs) {
     $file = $report.path
@@ -72,7 +75,8 @@ foreach ($report in $inputs) {
         $doc = [xml]::new()
         $doc.XmlResolver = $null
         if ($r.xmlSha256) { $doc.Load($xml) }
-        if ($batch.independentCases -and $r.test -ceq 'Zone4b' -and $r.verdict -eq 'PASS') {
+        $keyboardCondition = $r.arguments -cmatch '(?:^|\s)-ellenConditions(?:\s|$)'
+        if (($batch.independentCases -or $keyboardCondition) -and $r.test -ceq 'Zone4b' -and $r.verdict -eq 'PASS') {
             $trace = Join-Path (Split-Path -Parent $path) 'trace.jsonl'
             if ($r.arguments -notmatch '(?:^|\s)-ellenPlatformCheck(?:\s|$)' -or !$r.neutralTraceSha256 -or
                 (Get-QAInputHash $trace) -ne $r.neutralTraceSha256) { throw "Missing or changed AI-05 trace $path" }
@@ -82,6 +86,16 @@ foreach ($report in $inputs) {
                 @($r.expectedCases.PSObject.Properties.Name).Count -ne 1)) { throw "Invalid shared fixture $path" }
         foreach ($id in $r.expectedCases.PSObject.Properties.Name) {
             if ($id -like 'DG-*') { continue }
+            if ($id -in $conditionIds -and ($batch.conditionInput -ceq 'Keyboard' -or $keyboardCondition)) {
+                if (!$keyboardCondition -or $batch.conditionInput -cne 'Keyboard') { throw "Mismatched keyboard condition $path" }
+                if ($r.verdict -eq 'PASS') {
+                    $trace = Join-Path (Split-Path -Parent $path) 'trace.jsonl'
+                    if (!$r.keyboardTraceSha256 -or (Get-QAInputHash $trace) -ne $r.keyboardTraceSha256) {
+                        throw "Missing or changed keyboard trace $path"
+                    }
+                    Assert-QAKeyboardCondition $r $id $trace ([string]$doc.SelectSingleNode('//test-case/output').InnerText)
+                }
+            }
             # Select the model BEFORE comparing run timestamps. A later ONNX
             # comparison must not replace the signed-off model's result.
             $name = $r.expectedCases.$id
@@ -115,7 +129,9 @@ foreach ($report in $inputs) {
                     throw "Unexpected independent test $id in $path"
                 }
             }
-            if (($id -in $conditionIds -and [bool]$batch.independentCases -ne $splitReports) -or
+            # Never fill a missing path in the keyboard-only tests with an older policy attempt.
+            if (($id -in $conditionIds -and ([bool]$batch.independentCases -ne $splitReports -or
+                    ($keyboardScope -and !$keyboardCondition))) -or
                 ($splitReports -and ($id -in $linkedIds -or ($id -ceq 'E2E-01' -and !$report.split)))) {
                 $skipped[$id] = $true
                 continue
@@ -159,6 +175,7 @@ foreach ($report in $inputs) {
                     test=$r.test; status=$status; classification=$classification; message=$message
                     seconds=$seconds; runId=$r.runId; slot=$slot
                 }
+                if ($keyboardCondition) { $attempt | Add-Member -NotePropertyName source -NotePropertyValue 'Keyboard' }
                 $results[$id][$slot] = @{status=$status;time=$stamp;attempt=$attempt}
             }
             if ($id -ceq 'E2E-01' -and $r.journeyChecksRequired -and $r.verdict -in 'PASS','FAIL') {

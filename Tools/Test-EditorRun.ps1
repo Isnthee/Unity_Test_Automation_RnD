@@ -96,6 +96,11 @@ foreach ($job in $plan.jobs) {
     if ($split -and $name -ceq 'Zone4b') {
         Assert-EditorRun ($job.args -ccontains '-ellenPlatformCheck') 'independent platform ride'
     }
+    if ($batch.conditionInput -ceq 'Keyboard' -and $job.ids[0] -cin (Get-QAConditionIds)) {
+        Assert-EditorRun ($job.args -ccontains '-ellenConditions' -and !@($r.models.PSObject.Properties).Count -and
+            $r.actualConfig -clike 'profile=Replay model=none assists=off *' -and
+            $r.arguments -notmatch 'Assist|RepeatActions|StochasticRecovery|FixedTime|Speed') "$name keyboard-only PlayMode"
+    }
     if ($job.journey) {
         $final = Read-EditorJson "$dir/final.json"
         Assert-EditorRun ($final.host -ceq 'UnityEditor' -and $r.exitCodeSource -ceq 'Python' -and

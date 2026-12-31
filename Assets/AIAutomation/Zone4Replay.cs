@@ -4,7 +4,6 @@ using System.Collections;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace Gamekit2D
 {
@@ -13,32 +12,7 @@ namespace Gamekit2D
         Checkpoint LastCheckpoint => (Checkpoint)typeof(PlayerCharacter).GetField("m_LastCheckpoint",
             BindingFlags.NonPublic | BindingFlags.Instance).GetValue(player);
 
-        public static IEnumerator RetryCrossing(Action<bool,string> assert)
-        {
-            GameplayReplay driver = null;
-            EllenRun.Open(7,true,observeRecovery:true);
-            try
-            {
-                yield return SceneManager.LoadSceneAsync("Assets/2DGamekit/Scenes/Zone4.unity");
-                yield return null;
-                var p=EllenRun.StagePlayer;
-                assert(p && EllenRun.Active && !EllenRun.Options.FirstKey,"SETUP missing player or invalid options");
-                driver=p.gameObject.AddComponent<GameplayReplay>();
-                driver.player=p;
-                driver.check=assert;
-                driver.id="AI-08";
-                yield return driver.Run();
-            }
-            finally
-            {
-                if(driver)
-                {
-                    foreach(var release in driver.cleanup) release();
-                    Destroy(driver);
-                }
-                EllenRun.Stop();
-            }
-        }
+        public static IEnumerator RetryCrossing(Action<bool,string> assert) => Exercise("AI-08",assert);
 
         IEnumerator Crossing()
         {
@@ -59,18 +33,24 @@ namespace Gamekit2D
             hp.OnHealthSet.AddListener(Changed);
             hp.OnDie.AddListener(Death);
             cleanup.Add(()=>{if(hp){hp.OnTakeDamage.RemoveListener(Damage);hp.OnHealthSet.RemoveListener(Changed);hp.OnDie.RemoveListener(Death);}});
-            EllenRun.StartPolicy(player);
-            for(int i=0;i<1450 && EllenRun.Active && acidHits==0 && box.transform.position.y>3.45f;i++)yield return tick;
+            // Start at the original Zone 4 entrance. Only the previous zones' inventory is supplied.
+            yield return ShootSwitch(new Vector2(-7.42f,6.31f),door,-1,24,18);
+            for(int i=0;i<155 && body.position.x> -17.1f;i++){Keys("ThroughEntrance",-1);yield return tick;}
+            Debug.Log($"ELLEN_QA ENTRANCE open={!Blocked()} pos={body.position} grounded={motor.IsGrounded}");
+            check(!Blocked() && body.position.x<= -17.1f && motor.IsGrounded,"EFFECT_MISSING entrance passage");
+            yield return Leap("ReachCheckpoint",cp.transform.position.x,32);
+            for(int i=0;i<45 && body.position.x> -24.8f;i++){Keys("RegisterCheckpoint",-1);yield return tick;}
+            check(LastCheckpoint==cp,"RUN_FAIL NOT_REACHED checkpoint above acid "+body.position);
+            for(int i=0;i<130 && acidHits==0 && box.transform.position.y>3.45f && body.position.x> -29.35f;i++)
+            {
+                Keys("PushBoxIntoAcid",-1);
+                yield return tick;
+            }
+            for(int i=0;i<55 && acidHits==0 && box.transform.position.y>3.45f;i++){Keys("ReleaseBox");yield return tick;}
             Debug.Log($"ELLEN_QA CROSS open={!Blocked()} checkpoint={LastCheckpoint==cp} pos={body.position} box={box.transform.position} actions={EllenRun.Actions}");
-            check(EllenRun.Active && EllenRun.SelectedModels.SequenceEqual(new[]{"Assets/MLAgents/Models/EllenZone4a.onnx"}) &&
+            check(EllenRun.Active && !EllenRun.SelectedModels.Any() &&
                 !Blocked() && LastCheckpoint==cp && box.transform.position.x< -30.5f && box.transform.position.y<=3.45f &&
                 acidHits==0 && hp.CurrentHealth==5,"RUN_FAIL NOT_REACHED box after entrance");
-            // Suspend inference once the policy has opened the door and pushed the box.
-            // The remaining actions reproduce a fall and a second attempt with normal keys.
-            Destroy(player.GetComponent<Unity.MLAgents.DecisionRequester>());
-            Destroy(player.GetComponent<EllenAgent>());
-            yield return null;
-            Debug.Log("ELLEN_QA HANDOFF policy=EllenZone4a input=keyboard phase=fall_and_retry");
             yield return Hold("WaitForBox",28);
             Debug.Log($"ELLEN_QA CROSS settled={box.transform.position} player={body.position}");
             for(int i=0;i<130 && acidHits==0;i++)
@@ -85,6 +65,8 @@ namespace Gamekit2D
             Debug.Log($"ELLEN_QA RETRY pos={body.position} hp={hp.CurrentHealth} control={input.HaveControl} open={!Blocked()} box={box.transform.position}");
             check(input.HaveControl && !ScreenFader.IsFading && Vector2.Distance(body.position,cp.transform.position)<.4f &&
                 hp.CurrentHealth==4 && Hearts()==4 && !Blocked() && needed.All(inventory.HasItem),"EFFECT_MISSING restore after box");
+            // Several trigger callbacks can belong to the same fall. Count new contacts from the retry.
+            int hitsBeforeRetry=acidHits;
             yield return Hold("Settle",12);
             for(int i=0;i<80 && body.position.x> -28.9f;i++){Keys("ApproachBox",-1);yield return tick;}
             for(int i=0;i<100 && !(motor.IsGrounded && motor.GroundColliders.Any(c=>c && c.GetComponentInParent<Pushable>()==box));i++)
@@ -99,7 +81,8 @@ namespace Gamekit2D
             yield return Leap("ClearAcid",-40.5f,32);
             yield return Hold("WalkToBank",14,-1);
             check(body.position.x< -38.5f && motor.IsGrounded && input.HaveControl && !Blocked() &&
-                hp.CurrentHealth==4 && deaths==0 && writes==1,"EFFECT_MISSING crossing after respawn "+body.position);
+                hp.CurrentHealth==4 && acidHits==hitsBeforeRetry && deaths==0 && writes==1 && needed.All(inventory.HasItem),
+                "EFFECT_MISSING crossing after respawn "+body.position);
             Debug.Log($"ELLEN_QA CROSS_RESULT hp=4 deaths={deaths} bank={body.position} open=True");
         }
 

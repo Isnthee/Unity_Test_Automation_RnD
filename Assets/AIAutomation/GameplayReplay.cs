@@ -48,7 +48,7 @@ namespace Gamekit2D
             int index = id switch {
                 "PM-07" or "PM-12" => 11, "PM-08" or "PM-09" => 5, "PM-10" => 3,
                 "PM-11" => 13, "PM-13" => 1, "PM-14" => 12,
-                "PM-15" => 9, "PM-16" or "PM-17" => 10,
+                "PM-15" => 9, "PM-16" or "PM-17" => 10, "AI-08" => 7,
                 _ => throw new ArgumentException("SETUP unknown gameplay ID")
             };
             GameplayReplay driver = null;
@@ -126,7 +126,7 @@ namespace Gamekit2D
         {
             EllenRun.Keys(x,down,jump,melee,gun,interact:interact);
             EllenRun.Trace?.Record(EllenStage.Route[EllenRun.Index],step++,player,inventory,motor.IsGrounded,
-                -1,-1,-1,x,down,jump,melee,gun,false,phase,interact);
+                -1,-1,-1,x,down,jump,melee,gun,phase,interact);
         }
 
         IEnumerator Hold(string phase, int frames, int x=0, bool jump=false, bool gun=false, bool interact=false)
@@ -391,13 +391,20 @@ namespace Gamekit2D
         {
             yield return Place(-40.5f,-17.25f);
             inventory.AddItem("Gun"); // Narrow fixture for the shot, not a pickup assertion.
-            using(var signals=new StageEvidenceForShot(player))
+            yield return ShootSwitch(new Vector2(-37.37f,-11.74f),new Vector2(-36.9f,-14.5f),1,4,17);
+            for(int i=0;i<90 && body.position.x< -36.1f;i++) {Keys("ThroughDoor",1);yield return tick;}
+            check(body.position.x> -36.4f,"EFFECT_MISSING door passage");
+        }
+
+        IEnumerator ShootSwitch(Vector2 switchCenter, Vector2 door, int direction, int approach, int jumpTicks)
+        {
+            using(var signals=new StageEvidenceForShot(player,switchCenter,door))
             {
                 yield return Hold("WaitForLocomotion",45);
-                yield return Hold("FaceRight",4,1);
+                yield return Hold(direction>0?"FaceRight":"FaceLeft",approach,direction);
                 yield return Hold("Stop",12);
                 // Fixed input sequence, independent of aim, projectile position or switch state.
-                yield return Hold("Jump",17,jump:true);
+                yield return Hold("Jump",jumpTicks,jump:true);
                 for(int frame=0;frame<12;frame++)
                 {
                     Keys("JumpFire",jump:true,gun:true);
@@ -415,8 +422,6 @@ namespace Gamekit2D
                 Debug.Log($"ELLEN_QA SHOT jump={jumpRead} fire={shotRead} hit={signals.Hit} events={signals.Events} changed={signals.Changed} blocked={signals.Blocked} pos={body.position}");
                 check(jumpRead && shotRead && signals.Hit, "RUN_FAIL NOT_REACHED switch by player bullet");
                 check(signals.Events>0 && signals.Changed && !signals.Blocked,"EFFECT_MISSING switch or door");
-                for(int i=0;i<90 && body.position.x< -36.1f;i++) {Keys("ThroughDoor",1);yield return tick;}
-                check(body.position.x> -36.4f,"EFFECT_MISSING door passage");
             }
         }
 
@@ -426,15 +431,17 @@ namespace Gamekit2D
             readonly Sprite initial;
             readonly StageSignal observer;
             readonly int mask;
+            readonly Vector2 door;
             public int Events {get; private set;}
             public bool Hit {get; private set;}
             public bool Changed => trigger && trigger.GetComponent<SpriteRenderer>().sprite!=initial;
-            public bool Blocked => Physics2D.OverlapPointAll(new Vector2(-36.9f,-14.5f),mask)
+            public bool Blocked => Physics2D.OverlapPointAll(door,mask)
                 .Any(c=>!c.isTrigger && !c.GetComponentInParent<PlayerCharacter>());
-            public StageEvidenceForShot(PlayerCharacter p)
+            public StageEvidenceForShot(PlayerCharacter p, Vector2 switchCenter, Vector2 door)
             {
+                this.door=door;
                 trigger=FindObjectsByType<InteractOnTrigger2D>().Single(t=>Vector2.Distance(
-                    t.GetComponent<Collider2D>().bounds.center,new Vector2(-37.37f,-11.74f))<.4f);
+                    t.GetComponent<Collider2D>().bounds.center,switchCenter)<.4f);
                 mask=p.GetComponent<CharacterController2D>().groundedLayerMask;
                 if(!Blocked) throw new InvalidOperationException("SETUP expected closed door");
                 initial=trigger.GetComponent<SpriteRenderer>().sprite;

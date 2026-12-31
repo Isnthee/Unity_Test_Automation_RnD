@@ -36,8 +36,10 @@ namespace EllenQA
         internal Component Controls => input;
         public readonly System.Collections.Generic.List<string> Scenes = new System.Collections.Generic.List<string>();
 
-        public InventoryProbe(RouteSpec spec)
+        readonly bool startsInZone2;
+        public InventoryProbe(RouteSpec spec, bool startsInZone2 = false)
         {
+            this.startsInZone2 = startsInZone2;
             live = new RouteInventory(spec);
             keys = spec.trackedItems.Select(k => new object[] { k }).ToArray();
             SceneManager.sceneLoaded += Observe;
@@ -68,7 +70,7 @@ namespace EllenQA
                 firstKey = key ? key.GetComponent<CircleCollider2D>() : null;
             }
             previous = Restored = null;
-            canSample = sceneName == "Zone1";
+            canSample = sceneName == "Zone1" || (startsInZone2 && Scenes.Count == 1 && sceneName == "Zone2");
             var player = UnityEngine.Object.FindAnyObjectByType(Player) as Component;
             if (!player || player.gameObject.scene != scene)
             {

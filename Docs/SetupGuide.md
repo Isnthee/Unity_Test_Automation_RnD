@@ -15,7 +15,7 @@
 
 - **[기능 테스트 18건](TestStrategy.md#기능-테스트)** · 열쇠 보유 조건, 피격과 부활, [키 입력 재생](../Assets/AIAutomation/GameplayReplay.cs) 후 게임 반응 등 확인
 - **[메인 시나리오 연동 테스트 9건](TestStrategy.md#메인-시나리오-연동-테스트)** · [최종 모델로 16구간을 연속 플레이](../Assets/Tests/PlayMode/FinalJourneyTests.cs)하며 메인 시나리오 1건과 진행 중 기능 8건 확인
-- **[독립 기능 테스트 4건](#독립-기능-테스트)** · 구간별 모델과 지정 입력으로 열쇠 획득 시점, 발판 탑승, 추락 후 재시도 조건 재현
+- **[독립 기능 테스트 4건](#독립-기능-테스트)** · 가상 키보드로 열쇠 획득 시점, 발판 탑승, 추락 후 재시도 조건 재현
 - **결함 재현 및 검출** · [상자 조작 불능 재현](#상자-조작-불능-재현) · [Key1 소실 검출](#key1-소실-검출)
 
 ## PowerShell 준비
@@ -236,7 +236,7 @@ $unity = (Read-Host 'Unity.exe 전체 경로').Trim().Trim('"')
 | PlayMode 메인 시나리오 1건과 연동 기능 8건 | 9 | 1 |
 | 합계 | 57 | 52 |
 
-- **독립 기능 테스트** · 구간별 ONNX 모델로 1배속 실행. 입력 보조 설정 고정. [구간별 단독 실행](#선택-실행)에서는 조작 보조와 재생 속도 선택 가능
+- **독립 기능 테스트** · Unity Test Framework에서 모델 없이 1배속 실행. 네 항목 모두 가상 키보드 사용
 - **메인 시나리오** · 매회 Zone 1에서 `best-9034.pt`로 시작. 1배속, 배경음악 켬, 조작 보조 없음. Python은 모델의 다음 키 조합만 계산
 - **Unity 기본 Test Runner** · E2E-01만 직접 실행할 경우 모델 연결 정보가 없어 해당 테스트 건너뛰기
 
@@ -264,7 +264,7 @@ $report = (Read-Host 'Unity 에디터에서 실행한 summary.json 전체 경로
 | 메인 시나리오 이동 보조 | 이전 모델 비교에서만 선택 가능 |
 | 자동 플레이 속도 | 0.5배, 1배, 2배, 4배, 최대 중 선택. 최대는 속도 제한 없이 실행 |
 
-- 전체 테스트와 독립 기능 테스트에서 **독립 기능 조작 보조 (고정)** 표시는 독립 기능 4건에만 적용. 최종 모델은 항상 1배속, 배경음악 켬, 조작 보조 없음
+- 조작 보조와 속도 변경은 구간별 ONNX 모델 선택 시에만 사용. 독립 기능 테스트는 1배속 고정, 최종 모델은 1배속, 배경음악 켬, 조작 보조 없음
 - 모델 없이 입력을 재생하는 기능 테스트는 전체 테스트나 Zone 4 추가 검증에서도 기존 실행 조건 유지
 - 선택한 속도는 목표값으로, PC 성능과 씬 로딩 시간에 따라 실제 속도 저하 가능. 실행 중 설정 변경 불가
 
@@ -327,21 +327,21 @@ Unity 에디터와 Windows 실행기에서 **독립 기능 테스트** 선택 �
 | `Zone4b` | AI-05 | 상자로 압력판을 작동하고 이동 발판 탑승 후 약 0.64초간 모든 키 해제 |
 | `Zone2b` | AI-04 | Key2 보유 상태에서 Zone 2 재방문 시 Key1 획득 |
 | `Retry` | AI-08 | Zone 4 입구에서 지팡이, 총, Key1, Key2 지급. 상자를 민 뒤 추락해 체크포인트 복귀 후 재시도 |
-| `KeyFirst`, `KeyReturn` | PM-03 | Zone 1에서 각각 출발해 Zone 2 첫 방문과 재방문에 Key1 획득 후 Zone 4 진입 |
+| `KeyFirst`, `KeyReturn` | PM-03 | Zone 2에서 각각 출발. 첫 방문 또는 재방문 때 Key1 획득. Zone 3에서 지팡이, 총, Key2 지급 후 원본 출구로 이동 |
 
-- **공통 설정** · 1배속, 입력 반복, 사격 보조, 정체 시 확률 행동 적용. 이동 보조 없음. 전체 테스트에서도 동일한 [독립 기능 실행 조건](../ReinforcementLearning/README.md#독립-기능-테스트) 사용
-- **발판 동작 재검증** · `Conditions`와 `All`에서는 발판 탑승 후 키를 놓고 이동 거리 확인. Windows의 **구간별 단독 실행**, Unity 에디터의 **구간별 자동 플레이**, `-Suite AIStage -Stage Zone4b`는 이 대기 절차 없이 모델로 진행
+- **공통 설정** · 모델 없이 가상 키보드로 1배속 실행. 전체 테스트에서도 동일한 [독립 기능 실행 조건](../ReinforcementLearning/README.md#독립-기능-테스트) 사용
+- **단독 실행** · `-Suite AIStage -Stage Zone2b` 또는 `-Suite AIStage -Stage Zone4b` 선택 시에도 동일한 입력과 확인 항목 사용. PM-03 두 경로만 실행할 경우 `-Suite Key1` 선택
 
 ### 추가 검사
 
-Zone 4의 PM-15~17과 구간별 모델을 사용하는 AI-08을 한 번에 실행하는 명령
+Zone 4의 PM-15~17과 AI-08을 한 번에 실행하는 명령
 
 ```powershell
-.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Zone4 -Profile Assisted -RepeatActions -ShotAssist -StochasticRecovery -FixedTime
+.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Zone4
 ```
 
-- **PM-15~17만 실행** · 모델 없이 실행하려면 위 명령에서 `-Suite Zone4`를 `-Suite Zone4Input`으로 교체하고 나머지 옵션 제거
-- **AI-08만 실행** · `Zone4`를 `Retry`로 교체하고 옵션 유지. 상자를 민 뒤부터 지정된 키 입력 사용
+- **PM-15~17만 실행** · 위 명령에서 `Zone4`를 `Zone4Input`으로 교체
+- **AI-08만 실행** · `Zone4`를 `Retry`로 교체
 - **아래 명령의 Gameplay** · 공통 입력 코드로 PM-07~14 실행
 
 ```powershell
@@ -362,7 +362,7 @@ Zone 4의 PM-15~17과 구간별 모델을 사용하는 AI-08을 한 번에 실�
 ### Key1 소실 검출
 
 ```powershell
-.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Demo -KeyPath Return -Profile Assisted -RepeatActions -FixedTime
+.\Tools\Run-QA.ps1 -ProjectPath $project -Suite Demo -KeyPath Return
 ```
 
 PM-03은 Zone 2에서 보유한 Key1이 Zone 4 진입 후에도 유지되는지 확인하는 테스트

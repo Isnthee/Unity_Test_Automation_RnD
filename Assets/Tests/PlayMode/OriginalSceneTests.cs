@@ -104,21 +104,13 @@ namespace EllenQA
         public IEnumerator Zone2b_To_Zone4a_KeepsKey1()
         {
             bool inject = Application.isBatchMode && LaunchArguments.Contains("-ellenRemoveKey1");
-            var route = new RouteInventory(RouteSpec.Load());
-            using (var probe = new InventoryProbe(route.Spec))
+            var spec = RouteSpec.Load();
+            using (var probe = new InventoryProbe(spec, startsInZone2:true))
             {
-                Invoke("Begin");
-                yield return SceneManager.LoadSceneAsync("Assets/2DGamekit/Scenes/Zone1.unity");
-                var clock = System.Diagnostics.Stopwatch.StartNew();
-                while (Read<bool>("Active") && !probe.Arrived && clock.Elapsed.TotalSeconds < 180)
-                {
-                    VerifyInventory(probe, route);
-                    yield return null;
-                }
-                VerifyInventory(probe, route);
-                var history = Read<string[]>("History");
-                Assert.IsTrue(probe.Arrived && history.Length >= 7, "ROUTE_INCOMPLETE " + Read<string>("Result"));
-                StringAssert.StartsWith("Zone2b|Zone2|", history[6]);
+                yield return ExerciseKeys(probe, true);
+                CollectionAssert.AreEqual(new[] { "Zone2", "Zone3", "Zone2", "Zone4" },
+                    probe.Scenes.Select(System.IO.Path.GetFileNameWithoutExtension).ToArray(), "Unexpected scene order");
+                Assert.IsTrue(probe.Arrived, "EFFECT_MISSING Zone4");
                 bool first = probe.AcquiredVisit == 1;
                 string path = first ? "First" : "Return";
                 Debug.Log($"ELLEN_QA PATH key=Key1 acquired={path} contactVisit={probe.ContactVisit} firstExit={probe.FirstExit} zone3={probe.Zone3Restore} return={probe.ReturnRestore} secondExit={probe.SecondExit}");
@@ -135,13 +127,9 @@ namespace EllenQA
                 string before = probe.SecondExit;
                 Assert.IsNotNull(before, "SETUP missing Zone2 exit");
                 Assert.IsTrue(before.Split(',').Contains("Key1"), "PRECONDITION_FAILED " + before);
-                clock.Restart();
-                while (Read<bool>("Active") && !probe.Ready && clock.Elapsed.TotalSeconds < 10)
-                    yield return null;
                 Assert.IsNotNull(probe.Restored, "RESTORE_TIMEOUT");
                 Assert.IsTrue(probe.Ready, "CONTROL_TIMEOUT");
-                VerifyInventory(probe, route);
-                var required = route.Spec.stages[6].minimumItems;
+                var required = spec.stages[6].minimumItems;
                 CollectionAssert.AreEquivalent(required, before.Split(','), "Inventory at last valid Zone2 sample");
                 CollectionAssert.AreEquivalent(required, probe.Restored.Split(','), "Unexpected inventory at restore");
                 CollectionAssert.AreEquivalent(required, probe.Snapshot().Split(','), "Unexpected inventory before injection");

@@ -158,8 +158,9 @@ def page(items, query):
 
 class FakeQase:
     """A dedicated empty project; the same store survives separate sender invocations."""
-    def __init__(self, batch, outcomes, times, evidence, shared):
+    def __init__(self, batch, outcomes, times, evidence, shared, keyboard=False):
         self.shared = shared
+        self.keyboard = keyboard
         self.batch, self.expected, self.times = batch, outcomes, times
         self.evidence, self.uploaded = evidence, {}
         self.suites, self.cases, self.runs, self.results = [], [], [], []
@@ -299,7 +300,9 @@ class FakeQase:
                     labels["AI-04"] = ("아이템 지급 없음",)
                     labels["AI-06"] = ("사격 보조 없음",)
                 elif tc in CONDITIONS and (self.shared == LINKED or set(self.expected) == set(CONDITIONS)):
-                    check("독립 기능 테스트" in comment and "ONNX" in comment and "E2E-01" not in comment
+                    method = ("가상 키보드" in comment and "ONNX" not in comment and "조작 보조 사용" not in comment
+                              if self.keyboard else "ONNX" in comment)
+                    check("독립 기능 테스트" in comment and method and "E2E-01" not in comment
                           and all(job in comment for job in CONDITIONS[tc]), f"{tc} independent evidence")
                 check(all(label in comment for label in labels.get(tc, ())), f"{tc} missing evidence")
                 hashes = item.get("attachments", [])
@@ -454,8 +457,9 @@ def test(summary, state):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            shared = set(json.loads(summary.read_text(encoding="utf-8-sig")).get("journeyChecks", []))
-            server.store = store = FakeQase(*expected, shared=shared)
+            batch = json.loads(summary.read_text(encoding="utf-8-sig"))
+            options = dict(shared=set(batch.get("journeyChecks", [])), keyboard=batch.get("conditionInput")=="Keyboard")
+            server.store = store = FakeQase(*expected, **options)
             invoke(server, summary, state / "valid")
             total = len(store.expected)
             # A current Journey or Conditions run fits entirely within one suite.
@@ -499,7 +503,7 @@ def test(summary, state):
             invoke(server, summary, directory)
             check(store.posts[writes:] == ["run/UGQA/71/complete"], "Duplicated lost-ack POST")
             print("OK recovery compares case IDs before completion, no duplicate POST")
-            server.store = FakeQase(*expected, shared=shared)
+            server.store = FakeQase(*expected, **options)
             server.store.fault = "slow-queue"
             invoke(server, summary, state / "slow")
             check(server.store.posts.count("result/UGQA/71/bulk") == 1
@@ -507,7 +511,7 @@ def test(summary, state):
             print("OK slow bulk processing, polled until completion without resubmission")
             for fault, errors in [(401, ("AUTH",)), (429, ("RATE_LIMIT",)), ("wrong-status", ("VERIFY",)),
                                   ("wrong-run", ("VERIFY",)), ("wrong-time", ("VERIFY",))]:
-                server.store = FakeQase(*expected, shared=shared)
+                server.store = FakeQase(*expected, **options)
                 server.store.fault = fault
                 invoke(server, summary, state / str(fault), errors)
                 print(f"OK rejected {fault}")

@@ -150,10 +150,8 @@ namespace UnityQA
             Label("Count").Text = selected.Count;
             Label("Description").Text = (selected.Model && !selected.LegacyJourney ? "구간별 ONNX  ·  " : "") + selected.Description;
             show.IsEnabled = selected.Play; show.IsChecked = selected.Play && wantShow;
-            bool fixedConditions = selected.Suite=="Conditions" || selected.Suite=="All";
-            assist.Content = fixedConditions ? "독립 기능 조작 보조 (고정)" : "조작 보조";
             assist.IsEnabled = selected.Model;
-            assist.IsChecked = fixedConditions || (selected.Model && wantAssist);
+            assist.IsChecked = selected.Model && wantAssist;
             UpdateRouteOption();
             UI<Grid>("SpeedRow").Visibility = selected.Model ? Visibility.Visible : Visibility.Collapsed;
             music.Visibility = selected.Audio ? Visibility.Visible : Visibility.Collapsed;
@@ -263,7 +261,8 @@ namespace UnityQA
             bool shared = report.SharedJourney != null;
             Label("Stamp").Text=label+"   ·   "+time.ToString("yyyy.MM.dd  HH:mm")
                 + (shared ? (report.caseStatuses==null ? "   ·   이전 연동 13건" : "   ·   best-9034.pt  1배속") :
-                    report.suite=="Conditions" ? "   ·   구간별 모델과 지정 입력" :
+                    report.conditionInput=="Keyboard" && !selected.Model ? "   ·   가상 키보드  1배속" :
+                    report.suite=="Conditions" ? "   ·   이전 구간별 모델 실행" :
                     report.suite=="Journey" && !selected.LegacyJourney ? "   ·   기존 메인 단독 실행" :
                     String.IsNullOrEmpty(report.playbackSpeed) ? "" :
                     report.suite=="All" ? "   ·   구간별 " + Preset.SpeedLabel(report.playbackSpeed) + " / 메인 1배" :

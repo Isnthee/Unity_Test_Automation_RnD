@@ -87,58 +87,21 @@ namespace Gamekit2D
         static float capture;
         static KeyboardState pending;
         static bool repeatJump;
-        // Only the independent AI-05 test opts in. The policy still handles
-        // approach, combat and the exit. The ride uses an empty keyboard.
+        // The keyboard fixture owns a single observation window per ride.
         internal static MovingPlatform RideTarget;
-        internal static bool NeutralRide { get; private set; }
-        internal static bool RideStartedAtRest;
-        static bool waitForNewContact;
-        static int rideStarted;
-        internal static bool WaitOnPlatform(CharacterController2D controller)
-        {
-            if (!RideTarget || !SingleStage) return false;
-            if (!NeutralRide)
-            {
-                bool onLift = false;
-                if (controller.IsGrounded)
-                {
-                    foreach (var collider in controller.GroundColliders)
-                    {
-                        if (!collider || collider.GetComponentInParent<MovingPlatform>() != RideTarget) continue;
-                        onLift = true;
-                        break;
-                    }
-                }
-                if (!onLift) { waitForNewContact = false; return false; }
-                if (waitForNewContact) return false;
-                NeutralRide = true;
-                RideStartedAtRest = false;
-                rideStarted = Actions;
-                Debug.Log($"ELLEN_QA HANDOFF policy=EllenZone4b input=keyboard phase=neutral_ride action={Actions}");
-            }
-            // A finite observation window, never a wait for the assertion
-            // itself. The test can fail if the platform does not carry Ellen.
-            if (NeutralRide && Actions - rideStarted >= 32)
-            {
-                Debug.Log($"ELLEN_QA HANDOFF policy=EllenZone4b input=policy phase=after_ride action={Actions}");
-                NeutralRide = false;
-                // An edge touch can end before the character settles. Once
-                // the measurement starts, even a failed ride consumes it.
-                if (RideStartedAtRest) RideTarget = null;
-                else
-                {
-                    waitForNewContact = true;
-                    Debug.Log($"ELLEN_QA RIDE_UNSETTLED action={Actions}");
-                }
-            }
-            return NeutralRide;
-        }
+        internal static bool NeutralRide { get; set; }
         static EllenAgent agent;
         static DecisionRequester requester;
         static BehaviorParameters behavior;
         static Damageable health;
 
         public static void Begin() => Open(0, false);
+        public static void BeginPlatform()
+        {
+            Open(8, true, replay:true);
+            if (Options.Assisted || Options.FixedTime)
+                throw new InvalidOperationException("SETUP AI-05 requires normal unassisted keyboard input");
+        }
         public static void BeginJourney() => Open(0, false, journey: true);
         internal static bool IsJourney { get; private set; }
         public static int Recoveries { get; private set; }
@@ -180,12 +143,11 @@ namespace Gamekit2D
             repeatJump = false;
             RideTarget = null;
             NeutralRide = false;
-            RideStartedAtRest = waitForNewContact = false;
             // A launcher or another editor tab can have focus while the Game view is running.
             var settings = InputSystem.settings;
             previousBackground = settings.backgroundBehavior;
             previousFocus = settings.editorInputBehaviorInPlayMode;
-            overrideFocus = Application.isBatchMode || recoveryTest || IsJourney || !string.IsNullOrEmpty(EditorArguments);
+            overrideFocus = Application.isBatchMode || replay || recoveryTest || IsJourney || !string.IsNullOrEmpty(EditorArguments);
             Active = true;
             try
             {
@@ -213,6 +175,16 @@ namespace Gamekit2D
         static void OnPlayState(PlayModeStateChange state)
         {
             if (state == PlayModeStateChange.ExitingPlayMode) Stop();
+        }
+
+        // After loading Zone 2 the Key1 fixture follows the original SceneController.
+        // No policy or single-stage handler may intercept those scene changes.
+        internal static void FollowKeyTransitions()
+        {
+            if (!Active || !SingleStage || !recoveryTest || Index != 1 || !StagePlayer ||
+                Options.Assisted || Array.Exists(Models, m => m != null))
+                throw new InvalidOperationException("SETUP expected keyboard-only Zone2 session");
+            SceneManager.sceneLoaded -= Attach;
         }
 
         static void Attach(Scene scene, LoadSceneMode mode)
@@ -363,7 +335,6 @@ namespace Gamekit2D
             Active = false;
             RideTarget = null;
             NeutralRide = false;
-            RideStartedAtRest = waitForNewContact = false;
             StagePlayer = null;
             SceneManager.sceneLoaded -= Attach;
             EditorApplication.playModeStateChanged -= OnPlayState;

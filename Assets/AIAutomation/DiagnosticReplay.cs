@@ -64,7 +64,7 @@ namespace Gamekit2D
                         prev = body.position.x;
                         if (!input.HaveControl) { x=0; jump=false; }
                         EllenRun.Keys(x,false,jump,false,false);
-                        EllenRun.Trace?.Record(EllenStage.Route[index],i,p,inv,cc.IsGrounded,-1,-1,-1,x,false,jump,false,false,false,mode);
+                        EllenRun.Trace?.Record(EllenStage.Route[index],i,p,inv,cc.IsGrounded,-1,-1,-1,x,false,jump,false,false,mode);
                         yield return tick;
                         evidence.Poll();
                         if (!p) break;
@@ -92,7 +92,7 @@ namespace Gamekit2D
                             if (p)
                             {
                                 EllenRun.Keys(0,false,false,false,false);
-                                EllenRun.Trace?.Record(EllenStage.Route[index],EllenRun.Actions-1,p,inv,cc.IsGrounded,-1,-1,-1,0,false,false,false,false,false,"ExitFade");
+                                EllenRun.Trace?.Record(EllenStage.Route[index],EllenRun.Actions-1,p,inv,cc.IsGrounded,-1,-1,-1,0,false,false,false,false,"ExitFade");
                             }
                             yield return null;
                             evidence.Poll();

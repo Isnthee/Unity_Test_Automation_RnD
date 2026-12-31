@@ -206,12 +206,21 @@ function Complete-QAResult {
                     $issues.Add("Missing gameplay evidence $caseId")
                 }
             }
+            $keyboardCondition = $Record.arguments -cmatch '(?:^|\s)-ellenConditions(?:\s|$)'
+            if ($keyboardCondition -and $status -eq 'Passed') {
+                Assert-QAKeyboardCondition $Record $caseId $tracePath $outputText
+                $Record.keyboardTraceSha256 = (Get-FileHash -LiteralPath $tracePath).Hash
+            }
             if ($status -eq 'Passed' -and $caseId -in 'PM-15','PM-16','PM-17','AI-08') {
                 $markers = switch ($caseId) {
                     'PM-15' { 'PROTECTED_FALL','RECOVER' }
                     'PM-16' { 'DISPLACED','RESET','REBOARD' }
                     'PM-17' { 'STOP','REBOARD' }
-                    'AI-08' { 'SELECT Zone4a','HANDOFF','RETRY','BOX','CROSS_RESULT' }
+                    'AI-08' {
+                        if ($keyboardCondition) { 'PREREQ','ENTRANCE','CROSS' }
+                        else { 'SELECT Zone4a','HANDOFF' }
+                        'RETRY','BOX','CROSS_RESULT'
+                    }
                 }
                 foreach ($marker in $markers) {
                     if (!$outputText.Contains("ELLEN_QA $marker ")) { $issues.Add("Missing $caseId observation: $marker") }

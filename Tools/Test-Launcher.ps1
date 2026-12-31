@@ -90,6 +90,11 @@ foreach ($choice in $all,$final,$conditions) {
 Assert-LauncherCheck ($legacy.Options($false,$true,$true,3,$true) -match 'LegacyJourney.*RouteAssist.*-Speed 4') 'legacy options preserved'
 $stage = [UnityQA.Preset]::Groups[5][1]
 Assert-LauncherCheck ($stage.Options($false,$true,$true,2,$true) -match 'Assisted.*-Speed 2 -MonitorMusic') 'standalone options preserved'
+$keyboard = @([UnityQA.Preset]::Groups[5] | Where-Object Count -in 'PM-03','AI-04','AI-05','AI-08')
+Assert-LauncherCheck ($keyboard.Count -eq 5) 'two Key1 paths plus three keyboard cases'
+foreach ($choice in ($keyboard + [UnityQA.Preset]::Groups[6])) {
+    Assert-LauncherCheck (!$choice.Model -and $choice.Options($true,$true,$true,4,$true) -notmatch 'Assist|Speed|Repeat|Stochastic') "no model options for $($choice.Count)"
+}
 # Historical reports with twelve shared function checks remain readable.
 $states = @{'E2E-01'='Pass'; 'PM-01'='Pass'; 'PM-02'='Pass'; 'PM-03'='Incomplete'; 'PM-06'='Pass'}
 foreach ($n in 1..8) { $states["AI-0$n"] = 'Pass' }

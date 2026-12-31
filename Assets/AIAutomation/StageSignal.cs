@@ -96,7 +96,7 @@ namespace Gamekit2D
             var present = all.Where(items.HasItem).ToArray();
             prerequisites = all.Take(stage.StartsWith("Zone3") ? 2 : stage == "Zone4h" ? 5 : 4).ToArray();
 #if UNITY_EDITOR
-            // Only the legacy isolated test supplies inventory. The full route must earn every item.
+            // Only the isolated tests supply inventory. The full route must earn every item.
             if (observed == null)
             {
                 Require(present.Length == 0 || (stage == "Zone3c" && present.SequenceEqual(prerequisites)), "unexpected inventory " + string.Join(",",present));
@@ -218,8 +218,8 @@ namespace Gamekit2D
                 liftAtPress = lift.transform.position;
                 Mark("pressed", $"box={box.transform.position} lift={liftAtPress}");
 #if UNITY_EDITOR
-                if (observed == null && !platformCheck && EllenRun.SingleStage &&
-                    EllenRun.LaunchArguments.Contains("-ellenPlatformCheck"))
+                if (observed == null && !platformCheck && EllenRun.SingleStage && EllenRun.Index == 8 &&
+                    EllenRun.Models[8] == null)
                 {
                     platformCheck = true;
                     EllenRun.RideTarget = lift;
@@ -291,7 +291,6 @@ namespace Gamekit2D
                         lift.platformCatcher.HasCaughtObject(player.gameObject);
                     if (aboard)
                     {
-                        EllenRun.RideStartedAtRest = true;
                         Mark("neutralAboard", $"platform={lift.transform.position} player={pos}");
                     }
                 }

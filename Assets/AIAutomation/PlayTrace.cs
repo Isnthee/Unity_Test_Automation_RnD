@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Gamekit2D
 {
-    // One row per policy action, including actions repeated between decisions.
+    // One row per test input or policy action.
     // PlayerInput is sampled BEFORE the next Update applies the pending keyboard state.
     internal sealed class PlayTrace : IDisposable
     {
@@ -43,6 +43,8 @@ namespace Gamekit2D
             if (i + 2 >= args.Length || !Regex.IsMatch(args[i+1], @"^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$") ||
                 !Regex.IsMatch(args[i+2], @"^[A-Za-z0-9_-]+$"))
                 throw new ArgumentException("SETUP invalid trace identifiers");
+            // A single-condition job uses the case ID from -ellenTrace.
+            if (replayCase == "AI-08" && args[i+2] == replayCase) replayCase = null;
             if (replayCase != null && !Regex.IsMatch(replayCase, @"^PM-[0-9]+$"))
                 throw new ArgumentException("SETUP invalid replay ID");
             string name = replayCase == null ? "trace.jsonl" : $"trace-{replayCase}.jsonl";
@@ -52,7 +54,7 @@ namespace Gamekit2D
 
         public void Record(EllenStage stage, int step, PlayerCharacter player, InventoryController items,
                            bool grounded, int move, int jumpAction, int weapon,
-                           float horizontal, bool down, bool jump, bool melee, bool gun, bool scripted = false,
+                           float horizontal, bool down, bool jump, bool melee, bool gun,
                            string replay = null, bool interact = false, string guide = null)
         {
             var input = PlayerInput.Instance;
@@ -64,7 +66,7 @@ namespace Gamekit2D
             row.fixedTime = Time.fixedTimeAsDouble;
             row.stage = stage.label;
             row.model = stage.behaviorName;
-            row.source = !input.HaveControl ? "NoControl" : scripted ? "FirstKeyReplay" : "Policy";
+            row.source = !input.HaveControl ? "NoControl" : "Policy";
             row.guide = guide;
             if (guide != null) row.source = "RouteAssist";
             if (replay != null) { row.model = ""; row.source = replay; }
